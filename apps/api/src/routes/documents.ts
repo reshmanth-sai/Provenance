@@ -229,7 +229,7 @@ router.get("/", async (req: Request, res: Response): Promise<void> => {
 });
 
 // GET /documents/:id (strictly scoped to owning candidate)
-router.get("/:id", async (req: Request, res: Response): Promise<void> => {
+router.get("/:id", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   try {
     const candidateId = req.user!.id;
     const { id } = req.params;
@@ -263,7 +263,7 @@ router.get("/:id", async (req: Request, res: Response): Promise<void> => {
 });
 
 // POST /documents/:id/request-verification
-router.post("/:id/request-verification", async (req: Request, res: Response): Promise<void> => {
+router.post("/:id/request-verification", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   try {
     const candidateId = req.user!.id;
     const { id } = req.params;

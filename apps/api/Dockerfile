@@ -1,9 +1,9 @@
 # ==============================================================================
 # Production Dockerfile for Provenance API Backend
-# Base image: node:20-bookworm-slim (Debian base with poppler-utils and tesseract-ocr)
+# Base image: node:24-bookworm-slim (Debian base with poppler-utils and tesseract-ocr)
 # ==============================================================================
 
-FROM node:20-bookworm-slim AS base
+FROM node:24-bookworm-slim AS base
 
 # Install system dependencies:
 # - poppler-utils: provides 'pdftoppm' for high-resolution PDF visual rasterization

@@ -2,7 +2,7 @@
 # Production Dockerfile for Provenance Web Frontend (Next.js Standalone)
 # ==============================================================================
 
-FROM node:20-alpine AS deps
+FROM node:24-alpine AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
@@ -13,7 +13,7 @@ COPY apps/web/package.json ./apps/web/
 # Install workspace dependencies
 RUN npm ci --workspace=@provenance/web --include-workspace-root
 
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
@@ -27,7 +27,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN npm --workspace=@provenance/web run build
 
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production

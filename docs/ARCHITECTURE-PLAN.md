@@ -380,12 +380,12 @@ Estimates assume one developer working with AI help, and are rough.
 - [x] **Seed and scripts:** the seed refuses remote DBs; `create-admin` and `create-issuer` print no passwords; the `create-issuer` staff-link overwrite bug is fixed; `db-backup.sh` keeps `sslmode` (M2).
 - [x] **Smaller fixes found by the reviews:** async `execFile` for OCR and PDF rendering (no shell); issue dates validated before any write; direct issuance provisions the candidate inside the transaction and refuses staff emails; `/u` and `/verify` send `X-Robots-Tag: noindex`; public verify ignores unapproved issuers; Origin check on `/auth/refresh` and `/auth/logout`; Coursera connector only matches exact names and no longer logs certificate codes; duplicate institution invites reused.
 - [x] **README:** dead demo link removed (M5).
-- [ ] **Phase 0b — dependency upgrades (separate PR):** Next 16 + React 19, Express 5, multer 2, sharp, file-type 21, bcrypt 6, Node 24. `npm audit` still shows 10 findings (2 critical), and all of them need these breaking upgrades.
+- [x] **Phase 0b: dependency upgrades** (branch `phase-0b-upgrades`): Next 16.5 + React 19.3, Express 5.3, multer 2.5, sharp 0.35, file-type 22, bcrypt 6, Node 24 images. `npm audit` reports 0 vulnerabilities. Checked against production builds and a scratch Postgres. The Docker images have not been built yet.
 - [ ] **Seed accounts:** any shared database that was ever seeded holds demo accounts with the public seed passwords. Delete or rotate them before real use.
 
 **Deliberately not done:** a partial unique index on pending `VerificationRequest`. Prisma cannot describe it in `schema.prisma`, so `migrate dev` would try to drop it; the conditional updates already block the race. The pending-only migration check (`lock_timeout`, `CHECK` constraints) is in. **Deploy note:** while the migration runs, an old API instance that inserts a chain event without `seq` fails, so deploy the API right after migrating.
 
-**Done when:** an issuer can log out on a phone ✔; a test proves that editing one entry breaks verification ✔; `npm audit` shows no critical findings (Phase 0b).
+**Done when:** an issuer can log out on a phone ✔; a test proves that editing one entry breaks verification ✔; `npm audit` shows no critical findings ✔.
 
 ### Phase 1: foundations (1–2 weeks)
 - [ ] **Tests and CI:** Vitest unit tests (chain, canonical JSON, connectors), Supertest API tests, and GitHub Actions running a Neon branch per PR.

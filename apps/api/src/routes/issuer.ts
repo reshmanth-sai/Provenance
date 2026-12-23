@@ -19,7 +19,7 @@ router.get(
   authenticateToken,
   requireRole("issuer_staff"),
   requireApprovedIssuer,
-  async (req: Request, res: Response): Promise<void> => {
+  async (req: Request<{ id: string }>, res: Response): Promise<void> => {
     const issuerId = req.issuer!.id;
     const { id } = req.params;
 
@@ -111,7 +111,7 @@ router.get("/verification-requests", async (req: Request, res: Response): Promis
  * Returns a single verification request with full candidate, credential, document, and analysis signals.
  * Strictly scoped to the caller's issuer.
  */
-router.get("/verification-requests/:id", async (req: Request, res: Response): Promise<void> => {
+router.get("/verification-requests/:id", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   const issuerId = req.issuer!.id;
   const { id } = req.params;
 
@@ -203,7 +203,7 @@ function sendError(res: Response, error: unknown, fallback: string): void {
  * In one transaction: claim the pending request, mark the credential verified, append the chain event.
  * A double click or two reviewers at once can only ever approve once.
  */
-router.post("/verification-requests/:id/approve", async (req: Request, res: Response): Promise<void> => {
+router.post("/verification-requests/:id/approve", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   const { id } = req.params;
   const issuerId = req.issuer!.id;
   const actorUserId = req.user!.id;
@@ -258,7 +258,7 @@ router.post("/verification-requests/:id/approve", async (req: Request, res: Resp
  * POST /issuer/verification-requests/:id/reject
  * Rejects a pending request with a stored reason. No chain event is created.
  */
-router.post("/verification-requests/:id/reject", async (req: Request, res: Response): Promise<void> => {
+router.post("/verification-requests/:id/reject", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   const { id } = req.params;
   const issuerId = req.issuer!.id;
   const actorUserId = req.user!.id;
@@ -386,7 +386,7 @@ router.post("/credentials", async (req: Request, res: Response): Promise<void> =
  * POST /issuer/credentials/:id/revoke
  * In one transaction: flip verified -> revoked (only once) and append the revoked chain event.
  */
-router.post("/credentials/:id/revoke", async (req: Request, res: Response): Promise<void> => {
+router.post("/credentials/:id/revoke", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   const { id } = req.params;
   const issuerId = req.issuer!.id;
   const actorUserId = req.user!.id;

@@ -56,7 +56,7 @@ router.get("/institutions/pending", async (_req: Request, res: Response): Promis
  * POST /admin/institutions/:id/approve
  * Approves a pending institution and records an AuditLog entry
  */
-router.post("/institutions/:id/approve", async (req: Request, res: Response): Promise<void> => {
+router.post("/institutions/:id/approve", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   const { id } = req.params;
   const adminId = req.user!.id;
 
@@ -114,7 +114,7 @@ router.post("/institutions/:id/approve", async (req: Request, res: Response): Pr
  * POST /admin/institutions/:id/reject
  * Rejects an institution and records an AuditLog entry
  */
-router.post("/institutions/:id/reject", async (req: Request, res: Response): Promise<void> => {
+router.post("/institutions/:id/reject", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   const { id } = req.params;
   const adminId = req.user!.id;
 

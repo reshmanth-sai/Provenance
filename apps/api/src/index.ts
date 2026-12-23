@@ -1,5 +1,6 @@
 import express, { Request, Response } from "express";
 import cors from "cors";
+import { MulterError } from "multer";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 import { rateLimit } from "express-rate-limit";
@@ -58,6 +59,11 @@ app.use(["/auth/refresh", "/auth/logout"], (req: Request, res: Response, next) =
 
 app.use(cookieParser());
 app.use(express.json());
+// Express 5 leaves req.body undefined when nothing was sent; routes destructure it to validate.
+app.use((req, _res, next) => {
+  req.body ??= {};
+  next();
+});
 
 // Production HTTP Security Headers for Express API
 app.use((_req, res, next) => {
@@ -112,11 +118,22 @@ app.get("/health", async (_req: Request, res: Response) => {
 
 // Global error handler: never leak internal stack traces or filesystem paths to unauthenticated callers
 app.use((err: any, _req: Request, res: Response, _next: express.NextFunction) => {
+  if (err instanceof MulterError) {
+    const tooBig = err.code === "LIMIT_FILE_SIZE";
+    res.status(tooBig ? 413 : 400).json({ error: tooBig ? "The file is too large. The limit is 10 MB." : "Invalid file upload" });
+    return;
+  }
+  // Body-parser style client errors (malformed JSON, body too large) are the caller's fault, not ours.
+  if (err.status >= 400 && err.status < 500) {
+    res.status(err.status).json({ error: "The request could not be read" });
+    return;
+  }
   console.error("Unhandled application error:", err);
-  res.status(err.status || 500).json({ error: "Internal server error" });
+  res.status(500).json({ error: "Internal server error" });
 });
 
-app.listen(port, () => {
+app.listen(port, (err) => {
+  if (err) throw err; // Express 5 reports listen failures (e.g. port in use) here
   console.log(`API server running on port ${port}`);
   const rast = checkRasterizerAvailability();
   if (!rast.available) {

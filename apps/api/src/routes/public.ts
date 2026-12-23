@@ -76,7 +76,7 @@ const qrLimiter = rateLimit({
  * Public candidate profile showing verified, revoked, and unconfirmed credentials.
  * Excludes rejected credentials and leaks zero internal IDs or emails.
  */
-router.get("/u/:username", profileLimiter, async (req: Request, res: Response): Promise<void> => {
+router.get("/u/:username", profileLimiter, async (req: Request<{ username: string }>, res: Response): Promise<void> => {
   const { username } = req.params;
 
   try {
@@ -158,7 +158,7 @@ router.get("/u/:username", profileLimiter, async (req: Request, res: Response): 
  * Public verification endpoint with honest cryptographic hash-chain breakdown.
  * Rate-limited to 30 req/min/IP.
  */
-router.get("/verify/:credentialId", verifyLimiter, async (req: Request, res: Response): Promise<void> => {
+router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credentialId: string }>, res: Response): Promise<void> => {
   const { credentialId } = req.params;
 
   try {
@@ -251,7 +251,7 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request, res: Res
  * GET /verify/:credentialId/qr
  * Returns a QR code (PNG or SVG) encoding the public verification URL.
  */
-router.get("/verify/:credentialId/qr", qrLimiter, async (req: Request, res: Response): Promise<void> => {
+router.get("/verify/:credentialId/qr", qrLimiter, async (req: Request<{ credentialId: string }>, res: Response): Promise<void> => {
   const { credentialId } = req.params;
   const { format } = req.query;
 

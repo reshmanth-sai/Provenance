@@ -1,7 +1,7 @@
 # Provenance
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Next.js](https://img.shields.io/badge/Frontend-Next.js%2014-black?logo=next.js)](apps/web)
+[![Next.js](https://img.shields.io/badge/Frontend-Next.js%2016-black?logo=next.js)](apps/web)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.5-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![Backend](https://img.shields.io/badge/API-Express%20%7C%20Node.js-green?logo=node.js)](apps/api)
 [![Database](https://img.shields.io/badge/Database-PostgreSQL%20%7C%20Prisma-indigo?logo=postgresql)](packages/db)

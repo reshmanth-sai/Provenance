@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import FileType from "file-type";
+import { fileTypeFromBuffer } from "file-type";
 
 const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
@@ -57,7 +57,7 @@ export async function validateAndStoreFile(
   buffer: Buffer,
   originalFilename: string
 ): Promise<ValidatedFile> {
-  const detectedType = await FileType.fromBuffer(buffer);
+  const detectedType = await fileTypeFromBuffer(buffer);
 
   if (!detectedType || !ALLOWED_MIME_TYPES.has(detectedType.mime)) {
     throw new Error(
