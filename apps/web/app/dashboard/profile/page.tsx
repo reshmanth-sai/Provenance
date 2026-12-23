@@ -1,215 +1,72 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useAuth } from "../../../context/AuthContext";
-import { User, CheckCircle2, AlertCircle, ExternalLink, Save } from "lucide-react";
+import { send } from "../../../lib/passkey";
+import { Field, Notice, Page, Waiting, s, useLoad } from "../../../components/register";
+
+const EMPTY = { name: "", publicUsername: "", headline: "", bio: "", avatarUrl: "" };
+type Profile = { [K in keyof typeof EMPTY]: string | null };
 
 export default function CandidateProfileEditor() {
-  const { user, isLoading, apiFetch } = useAuth();
-  const router = useRouter();
+  const { apiFetch } = useAuth();
+  // A new account has no profile yet, which is a normal, empty form.
+  const { data, error, reload } = useLoad<{ profile: Profile | null }>("/candidate/profile", "candidate");
+  const [form, setForm] = useState(EMPTY);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
 
-  const [name, setName] = useState("");
-  const [publicUsername, setPublicUsername] = useState("");
-  const [headline, setHeadline] = useState("");
-  const [bio, setBio] = useState("");
-  const [avatarUrl, setAvatarUrl] = useState("");
-
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
-
+  const isNew = error?.status === 404;
   useEffect(() => {
-    if (!isLoading && !user) {
-      router.push("/login");
-      return;
-    }
+    if (!data?.profile) return;
+    const p = data.profile;
+    setForm({ name: p.name ?? "", publicUsername: p.publicUsername ?? "", headline: p.headline ?? "", bio: p.bio ?? "", avatarUrl: p.avatarUrl ?? "" });
+    setSaved(p.publicUsername);
+  }, [data]);
 
-    if (user) {
-      apiFetch("/candidate/profile")
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data?.profile) {
-            setName(data.profile.name || "");
-            setPublicUsername(data.profile.publicUsername || "");
-            setHeadline(data.profile.headline || "");
-            setBio(data.profile.bio || "");
-            setAvatarUrl(data.profile.avatarUrl || "");
-          }
-        })
-        .catch((err) => console.error("Error loading profile:", err))
-        .finally(() => setLoading(false));
-    }
-  }, [user, isLoading, router]);
+  const set = (key: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [key]: e.target.value });
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setMessage(null);
-    setSaving(true);
-
+    setBusy(true);
     try {
-      const res = await apiFetch("/candidate/profile", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          publicUsername: publicUsername.trim(),
-          headline: headline.trim() || undefined,
-          bio: bio.trim() || undefined,
-          avatarUrl: avatarUrl.trim() || undefined,
-        }),
+      await send(apiFetch, "PUT", "/candidate/profile", {
+        name: form.name.trim(),
+        publicUsername: form.publicUsername.trim(),
+        headline: form.headline.trim() || undefined,
+        bio: form.bio.trim() || undefined,
+        avatarUrl: form.avatarUrl.trim() || undefined,
       });
-
-      const json = await res.json();
-      if (!res.ok) {
-        setMessage({ type: "error", text: json.error || "Failed to save profile" });
-      } else {
-        setMessage({ type: "success", text: "Profile updated successfully!" });
-      }
+      setSaved(form.publicUsername.trim().toLowerCase());
+      setMessage({ text: "Saved." });
     } catch (err) {
-      setMessage({ type: "error", text: err instanceof Error ? err.message : "Network error" });
+      setMessage({ text: (err as Error).message, bad: true });
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  if (loading || isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent"></div>
-      </div>
-    );
-  }
-
   return (
-    <div className="max-w-2xl mx-auto space-y-6 py-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold text-primary">Candidate Profile</h1>
-          <p className="text-xs text-gray-500">Manage your public information and verification handle</p>
-        </div>
-
-        {publicUsername && (
-          <Link
-            href={`/u/${publicUsername}`}
-            target="_blank"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-accent-light text-accent text-xs font-semibold rounded-lg hover:bg-accent/20 transition-colors"
-          >
-            <span>View Public Profile</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </Link>
-        )}
-      </div>
-
-      {message && (
-        <div
-          className={`p-4 rounded-xl border flex items-center gap-2 text-xs ${
-            message.type === "success"
-              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-              : "bg-red-50 border-red-200 text-red-800"
-          }`}
-        >
-          {message.type === "success" ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-          )}
-          <span>{message.text}</span>
-        </div>
+    <Page title="Your public page" lede="Anyone with the link can see this, along with your confirmed degrees." narrow
+      actions={saved && <Link href={`/u/${saved}`} className={s.plain}>See the page</Link>}>
+      {!data && !isNew ? <Waiting error={error} retry={reload} /> : (
+        <form onSubmit={save} className={s.form}>
+          <Field id="fullName" label="Name" hint="As it appears on your degrees. We compare it with what you upload.">
+            <input required maxLength={120} autoComplete="name" value={form.name} onChange={set("name")} />
+          </Field>
+          <Field id="publicUsername" label="Page address" hint={`${typeof window === "undefined" ? "" : window.location.host}/u/${form.publicUsername || "your-name"}. Letters, numbers, - and _.`}>
+            <input required minLength={3} maxLength={30} autoComplete="off" autoCapitalize="none" spellCheck={false} value={form.publicUsername} onChange={set("publicUsername")} />
+          </Field>
+          <Field id="headline" label="One line about you (optional)"><input maxLength={200} value={form.headline} onChange={set("headline")} /></Field>
+          <Field id="bio" label="More about you (optional)"><textarea rows={4} maxLength={2000} value={form.bio} onChange={set("bio")} /></Field>
+          <Field id="avatarUrl" label="Link to a photo (optional)" hint="Must start with https://"><input type="url" value={form.avatarUrl} onChange={set("avatarUrl")} /></Field>
+          <button type="submit" disabled={busy} className={s.button}>{busy ? "Saving…" : "Save"}</button>
+          {message && <Notice tone={message.bad ? "bad" : "plain"}>{message.text}</Notice>}
+        </form>
       )}
-
-      <form onSubmit={handleSubmit} className="p-6 sm:p-8 bg-surface-card rounded-2xl border border-gray-200 shadow-sm space-y-5">
-        <div className="space-y-1">
-          <label htmlFor="fullName" className="text-xs font-semibold text-gray-700">Full Name *</label>
-          <input
-            id="fullName"
-            name="fullName"
-            type="text"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Alex Rivera"
-            className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label htmlFor="publicUsername" className="text-xs font-semibold text-gray-700">Public Username Handle *</label>
-          <div className="flex items-center">
-            <span className="px-3 py-2 bg-gray-100 border border-r-0 border-gray-300 rounded-l-lg text-xs text-gray-500 font-mono">
-              /u/
-            </span>
-            <input
-              id="publicUsername"
-              name="publicUsername"
-              type="text"
-              required
-              value={publicUsername}
-              onChange={(e) => setPublicUsername(e.target.value)}
-              placeholder="alex_rivera"
-              className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-r-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-            />
-          </div>
-          <p className="text-[11px] text-gray-400">Unique handle for recruiters to access your verified credentials.</p>
-        </div>
-
-        <div className="space-y-1">
-          <label htmlFor="headline" className="text-xs font-semibold text-gray-700">Professional Headline</label>
-          <input
-            id="headline"
-            name="headline"
-            type="text"
-            value={headline}
-            onChange={(e) => setHeadline(e.target.value)}
-            placeholder="e.g. Senior Infrastructure Engineer"
-            className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label htmlFor="bio" className="text-xs font-semibold text-gray-700">Bio / Summary</label>
-          <textarea
-            id="bio"
-            name="bio"
-            rows={3}
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-            placeholder="A brief overview of your background and academic focus..."
-            className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label htmlFor="avatarUrl" className="text-xs font-semibold text-gray-700">Avatar Image URL</label>
-          <input
-            id="avatarUrl"
-            name="avatarUrl"
-            type="url"
-            value={avatarUrl}
-            onChange={(e) => setAvatarUrl(e.target.value)}
-            placeholder="https://example.com/avatar.png"
-            className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-          />
-        </div>
-
-        <div className="pt-2 flex justify-end">
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-6 py-2.5 bg-accent hover:bg-accent-hover text-white text-sm font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-2 disabled:opacity-50"
-          >
-            {saving ? (
-              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <>
-                <Save className="w-4 h-4" />
-                <span>Save Changes</span>
-              </>
-            )}
-          </button>
-        </div>
-      </form>
-    </div>
+    </Page>
   );
 }

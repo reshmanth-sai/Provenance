@@ -2,8 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import AuthCard, { buttonClass, inputClass } from "../../components/AuthCard";
+import AuthCard from "../../components/AuthCard";
 import RecoveryCodes from "../../components/RecoveryCodes";
+import { Field, Notice, s } from "../../components/register";
 import { useAuth } from "../../context/AuthContext";
 import { homeFor } from "../../lib/home";
 import { checkPasskey, createPasskey, deviceName, send } from "../../lib/passkey";
@@ -58,7 +59,7 @@ export default function PasskeyPage() {
   if (!user?.needsPasskey) return null;
 
   const signOut = (
-    <button type="button" onClick={() => logout()} className="w-full min-h-11 text-xs font-semibold text-gray-500 underline">
+    <button type="button" onClick={() => logout()} className={s.link}>
       Sign out
     </button>
   );
@@ -70,14 +71,14 @@ export default function PasskeyPage() {
         description="Accounts that can issue or approve credentials need more than a password."
         error={error}
       >
-        <div className="space-y-4">
-          <p className="text-xs text-gray-600">
+        <div className={s.form}>
+          <p>
             A passkey uses your fingerprint, face or device PIN. It cannot be typed into a fake website, so it cannot be stolen that way.
           </p>
           {!user.emailVerified && (
-            <p className="text-xs text-amber-700">Confirm your email address first, using the link we sent you. Then reload this page.</p>
+            <Notice>Confirm your email address first, using the link we sent you. Then reload this page.</Notice>
           )}
-          <button type="button" onClick={setup} disabled={busy || !user.emailVerified} className={buttonClass}>
+          <button type="button" onClick={setup} disabled={busy || !user.emailVerified} className={s.button}>
             {busy ? "Waiting for your device…" : "Create passkey"}
           </button>
           {signOut}
@@ -88,24 +89,23 @@ export default function PasskeyPage() {
 
   return (
     <AuthCard title="Confirm it is you" description={`Signing in as ${user.email}`} error={error}>
-      <div className="space-y-4">
+      <div className={s.form}>
         {useCode ? (
-          <form onSubmit={(e) => { e.preventDefault(); recover(); }} className="space-y-4">
-            <div className="space-y-1">
-              <label htmlFor="code" className="text-xs font-semibold text-gray-700">Recovery Code</label>
-              <input id="code" required autoComplete="off" autoCapitalize="none" spellCheck={false} value={code} onChange={(e) => setCode(e.target.value)} className={inputClass} />
-            </div>
-            <button type="submit" disabled={busy} className={buttonClass}>{busy ? "Checking…" : "Use this code"}</button>
+          <form onSubmit={(e) => { e.preventDefault(); recover(); }} className={s.form}>
+            <Field id="code" label="Recovery code"><input required autoComplete="off" autoCapitalize="none" spellCheck={false} value={code} onChange={(e) => setCode(e.target.value)} /></Field>
+            <button type="submit" disabled={busy} className={s.button}>{busy ? "Checking…" : "Use this code"}</button>
           </form>
         ) : (
-          <button type="button" onClick={check} disabled={busy} className={buttonClass}>
+          <button type="button" onClick={check} disabled={busy} className={s.button}>
             {busy ? "Waiting for your device…" : "Use passkey"}
           </button>
         )}
-        <button type="button" onClick={() => { setUseCode(!useCode); setError(null); }} className="w-full min-h-11 text-xs font-semibold text-accent underline">
+        <div className={s.actions} style={{ columnGap: 26 }}>
+        <button type="button" onClick={() => { setUseCode(!useCode); setError(null); }} className={s.link}>
           {useCode ? "Use my passkey instead" : "Lost your passkey? Use a recovery code"}
         </button>
         {signOut}
+        </div>
       </div>
     </AuthCard>
   );

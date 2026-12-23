@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Download, FileText, ZoomIn, ZoomOut } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { Notice, s } from "./register";
 
 export interface ViewerDocument {
   originalMimeType: string;
@@ -82,52 +82,36 @@ export default function DocumentViewer({ requestId, document: doc }: { requestId
           ? "Loading document…"
           : null;
   const asImages = pages > 0 || !isPdf;
-  const button = "inline-flex items-center gap-1 min-h-11 px-2 text-xs font-semibold text-accent hover:underline";
 
   return (
-    <div className="lg:col-span-6 bg-surface-card rounded-2xl border border-gray-200 shadow-sm p-4 flex flex-col space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-gray-100 pb-1">
-        <h2 className="flex items-center gap-2 text-xs font-bold text-gray-700">
-          <FileText className="w-4 h-4 text-accent" aria-hidden="true" />
-          <span>Candidate Uploaded Document</span>
-        </h2>
+    <div className={s.viewer}>
+      <div>
+        <h2>The document</h2>
         {available && (
-          <div className="flex items-center">
-            {asImages && (
-              <button type="button" onClick={() => setZoomed(!zoomed)} aria-pressed={zoomed} className={button}>
-                {zoomed ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
-                <span>{zoomed ? "Fit width" : "Zoom in"}</span>
-              </button>
-            )}
-            <button type="button" onClick={download} className={button}>
-              <Download className="w-3.5 h-3.5" />
-              <span>Download</span>
-            </button>
+          <div className={s.actions}>
+            {asImages && <button type="button" onClick={() => setZoomed(!zoomed)} aria-pressed={zoomed} className={s.link}>{zoomed ? "Fit width" : "Zoom in"}</button>}
+            <button type="button" onClick={download} className={s.link}>Download</button>
           </div>
         )}
       </div>
 
       {doc?.pageCount != null && pages > 0 && doc.pageCount > pages && (
-        <p role="status" className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
-          This document has {doc.pageCount} pages. Only the first {pages} are shown here; download it to see the rest.
-        </p>
+        <Notice>This document has {doc.pageCount} pages. Only the first {pages} are shown here; download it to see the rest.</Notice>
       )}
 
       {message ? (
-        <div className="min-h-[300px] bg-gray-100 rounded-xl border border-gray-200 flex items-center justify-center p-4">
-          <p className="text-xs text-gray-500" role="status">{message}</p>
-        </div>
+        <p className={s.blank} role="status">{message}</p>
       ) : asImages ? (
-        <div tabIndex={0} role="region" aria-label="Document pages" className="max-h-[80vh] overflow-auto bg-gray-100 rounded-xl border border-gray-200 p-2 space-y-2">
+        <div tabIndex={0} role="region" aria-label="Document pages" data-zoomed={zoomed} className={s.sheets}>
           {urls.map((url, i) => (
             // A blob: URL cannot go through the Next image optimizer.
             // eslint-disable-next-line @next/next/no-img-element
-            <img key={url} src={url} alt={pages ? `Page ${i + 1} of ${doc!.pageCount}` : "Uploaded document"} className={`block rounded ${zoomed ? "w-[250%] max-w-none" : "w-full"}`} />
+            <img key={url} src={url} alt={pages ? `Page ${i + 1} of ${doc!.pageCount}` : "Uploaded document"} />
           ))}
         </div>
       ) : (
         // The PDF could not be turned into images, or was uploaded before that existed.
-        <iframe src={urls[0]} title="Candidate uploaded document" className="w-full min-h-[500px] border border-gray-200 rounded-xl" />
+        <iframe src={urls[0]} title="Uploaded document" className={s.frame} />
       )}
     </div>
   );

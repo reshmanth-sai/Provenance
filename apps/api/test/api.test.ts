@@ -359,7 +359,7 @@ test("the owner sees their uploads before confirming, and why one was rejected",
   const c = await candidate("early", { verified: false });
   const mine = async () => (await call("GET", "/candidate/credentials", undefined, { token: c.token })).json.credentials;
   const { document } = await uploadAndCheck(c.token, uni.name);
-  assert.equal((await mine()).length, 1);
+  assert.deepEqual((await mine()).map((m: { fingerprint: string | null }) => m.fingerprint), [null], "no seal before an institution confirms it");
 
   await call("POST", "/auth/verify-email", { token: c.verifyToken });
   await call("POST", `/documents/${document.id}/request-verification`, undefined, { token: c.token });
@@ -367,6 +367,11 @@ test("the owner sees their uploads before confirming, and why one was rejected",
   await call("POST", `/issuer/verification-requests/${request.id}/reject`, { rejectionReason: "Not in our records" }, { token: uni.token });
   const [credential] = await mine();
   assert.deepEqual([credential.status, credential.rejectionReason], ["rejected", "Not in our records"]);
+
+  await issue(uni.token, mail("early"), "BSc");
+  const sealed = (await mine()).find((m: { status: string }) => m.status === "verified");
+  const event = await db.prisma.credentialEvent.findFirstOrThrow({ where: { credentialId: sealed.id } });
+  assert.equal(sealed.fingerprint, event.contentHash);
 });
 
 test("a document is analysed once, and nobody can request review before that", async () => {

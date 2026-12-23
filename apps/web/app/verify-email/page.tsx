@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import AuthCard, { buttonClass } from "../../components/AuthCard";
+import AuthCard from "../../components/AuthCard";
+import { s } from "../../components/register";
 import { useAuth } from "../../context/AuthContext";
 import { postJson, tokenFromLink } from "../../lib/api";
 
@@ -27,9 +28,9 @@ export default function VerifyEmailPage() {
 
   return (
     <AuthCard title="Confirm your email" description="One click and your address is confirmed." error={error} success={success}>
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className={s.form}>
         {/* A click, not an automatic request: mail scanners open links and would use the token up. */}
-        <button type="submit" disabled={submitting} className={buttonClass}>
+        <button type="submit" disabled={submitting} className={s.button}>
           {submitting ? "Confirming…" : "Confirm email"}
         </button>
       </form>

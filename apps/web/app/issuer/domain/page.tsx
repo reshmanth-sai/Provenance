@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import AuthCard, { buttonClass } from "../../../components/AuthCard";
+import AuthCard from "../../../components/AuthCard";
+import { s } from "../../../components/register";
 import { useAuth } from "../../../context/AuthContext";
 
 interface DomainProof {
@@ -24,13 +25,11 @@ function CopyRow({ label, value }: { label: string; value: string }) {
     }
   };
   return (
-    <div className="space-y-1">
-      <dt className="text-xs font-semibold text-gray-700">{label}</dt>
-      <dd className="flex items-center gap-2 pl-3 bg-surface border border-gray-300 rounded-lg">
-        <code className="flex-1 min-w-0 py-2 text-xs break-all select-all">{value}</code>
-        <button type="button" onClick={copy} aria-label={`Copy ${label.toLowerCase()}`} className="min-h-11 px-3 text-xs font-semibold text-accent shrink-0">
-          {copied ? "Copied" : "Copy"}
-        </button>
+    <div className={s.field}>
+      <dt>{label}</dt>
+      <dd className={s.copy}>
+        <code>{value}</code>
+        <button type="button" onClick={copy} aria-label={`Copy ${label.toLowerCase()}`} className={s.link}>{copied ? "Copied" : "Copy"}</button>
       </dd>
     </div>
   );
@@ -70,13 +69,7 @@ export default function IssuerDomainPage() {
     setChecking(false);
   };
 
-  if (!proof && !error) {
-    return (
-      <div role="status" aria-label="Loading" className="flex items-center justify-center min-h-[400px]">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent"></div>
-      </div>
-    );
-  }
+  if (!proof && !error) return <p role="status">Loading…</p>;
 
   const next = {
     pending: "An administrator will review your application next.",
@@ -86,29 +79,30 @@ export default function IssuerDomainPage() {
 
   return (
     <AuthCard
+      wide
       title={proof ? `Prove you control ${proof.domain}` : "Domain proof"}
-      description="Nobody can be approved as your institution without this."
+      description="No institution can be approved for a web address without this."
       error={error}
       success={proof?.verifiedAt ? `${proof.domain} is confirmed. ${next[proof.status]}` : null}
     >
       {proof ? (
-        <div className="space-y-4">
-          <p className="text-xs text-gray-600">
+        <div className={s.form}>
+          <p>
             Add this TXT record where {proof.domain}&apos;s DNS is managed. Your IT team can do this. It is safe to share.
           </p>
-          <dl className="space-y-3">
+          <dl className={s.form}>
             <CopyRow label="Record name" value={proof.record.name} />
             <CopyRow label="Record value" value={proof.record.value} />
           </dl>
-          <p className="text-xs text-gray-500">
+          <p className={s.soft}>
             Some DNS providers add the domain for you. If yours does, enter only the part of the name before .{proof.domain}. New records can take a few hours to appear.
           </p>
-          <button type="button" onClick={check} disabled={checking} className={buttonClass}>
+          <button type="button" onClick={check} disabled={checking} className={s.button}>
             {checking ? "Checking…" : "Check the record"}
           </button>
         </div>
       ) : (
-        <button type="button" onClick={() => load("GET")} className={buttonClass}>Try again</button>
+        <button type="button" onClick={() => load("GET")} className={s.button}>Try again</button>
       )}
     </AuthCard>
   );

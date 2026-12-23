@@ -91,7 +91,8 @@ export default function Seal({ hash, bad = false, drawIn = false, delay = 0, cla
 
     const fit = () => {
       const size = Math.round(el.clientWidth * Math.min(devicePixelRatio, 2));
-      if (size && el.width !== size) el.width = el.height = size;
+      // Height, not width: an untouched canvas is 300 by 150, so a 300-wide seal would look already sized.
+      if (size && el.height !== size) el.width = el.height = size;
       if (size) paint();
     };
     readColours();

@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import AuthCard, { buttonClass, inputClass } from "../../components/AuthCard";
+import AuthCard from "../../components/AuthCard";
+import { Field, s } from "../../components/register";
 import { postJson } from "../../lib/api";
 
 export default function ForgotPasswordPage() {
@@ -25,22 +26,9 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthCard title="Forgot your password?" description="Enter your email and we will send you a link to set a new one." error={error} success={success}>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="space-y-1">
-          <label htmlFor="email" className="text-xs font-semibold text-gray-700">Email Address</label>
-          <input
-            id="email"
-            type="email"
-            required
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className={inputClass}
-          />
-        </div>
-        <button type="submit" disabled={submitting} className={buttonClass}>
-          {submitting ? "Sending…" : "Send reset link"}
-        </button>
+      <form onSubmit={handleSubmit} className={s.form}>
+        <Field id="email" label="Email"><input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <button type="submit" disabled={submitting} className={s.button}>{submitting ? "Sending…" : "Send reset link"}</button>
       </form>
     </AuthCard>
   );

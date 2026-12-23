@@ -1,264 +1,70 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useAuth } from "../../../context/AuthContext";
-import { FileText, ArrowLeft, ChevronLeft, ChevronRight, Activity, ShieldAlert, ShieldCheck, AlertTriangle } from "lucide-react";
+import React, { useState } from "react";
+import { Empty, Page, Status, Tabs, Waiting, s, useLoad, type Tone } from "../../../components/register";
 
-interface AuditLogItem {
+interface Entry {
   id: string;
   action: string;
-  actorId?: string | null;
   targetType: string;
   targetId?: string | null;
-  severity?: string;
+  severity: "info" | "warning" | "security_alert";
   ipAddress?: string | null;
-  metadata: any;
+  metadata: Record<string, unknown> | null;
   createdAt: string;
-  actor?: {
-    id: string;
-    email: string;
-    role: string;
-  } | null;
+  actor?: { email: string } | null;
 }
+interface Log { auditLogs: Entry[]; pagination: { total: number; page: number; totalPages: number } }
+
+const SEVERITY: Record<Entry["severity"], [Tone, string]> = { info: ["plain", "Routine"], warning: ["wait", "Warning"], security_alert: ["bad", "Alert"] };
+const words = (text: string) => { const t = text.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
+const show = (v: unknown) => (typeof v === "object" && v !== null ? JSON.stringify(v) : String(v));
 
 export default function AdminAuditLogPage() {
-  const { user, isLoading, apiFetch } = useAuth();
-  const router = useRouter();
-
-  const [logs, setLogs] = useState<AuditLogItem[]>([]);
+  const [severity, setSeverity] = useState<"" | Entry["severity"]>("");
   const [page, setPage] = useState(1);
-  const [severityFilter, setSeverityFilter] = useState<string>("");
-  const [pagination, setPagination] = useState<{ total: number; page: number; limit: number; totalPages: number } | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  const loadAuditLogs = useCallback(async (p: number, filter: string) => {
-    try {
-      setLoading(true);
-      const queryParams = new URLSearchParams({
-        page: String(p),
-        limit: "10",
-      });
-      if (filter) {
-        queryParams.set("severity", filter);
-      }
-
-      const res = await apiFetch(`/admin/audit-log?${queryParams.toString()}`);
-      if (res.ok) {
-        const json = await res.json();
-        setLogs(json.auditLogs || []);
-        setPagination(json.pagination);
-      }
-    } catch (err) {
-      console.error("Failed to load audit logs:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [apiFetch]);
-
-  useEffect(() => {
-    if (!isLoading && (!user || user.role !== "platform_admin")) {
-      router.push("/login");
-      return;
-    }
-
-    if (user?.role === "platform_admin") {
-      loadAuditLogs(page, severityFilter);
-    }
-  }, [user, isLoading, router, page, severityFilter, loadAuditLogs]);
-
-  const handleFilterChange = (filter: string) => {
-    setSeverityFilter(filter);
-    setPage(1);
-  };
-
-  const getSeverityBadge = (severity?: string) => {
-    switch (severity) {
-      case "security_alert":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-200">
-            <ShieldAlert className="w-3 h-3" />
-            <span>Alert</span>
-          </span>
-        );
-      case "warning":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
-            <AlertTriangle className="w-3 h-3" />
-            <span>Warning</span>
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-accent-light text-accent border border-accent/20">
-            <ShieldCheck className="w-3 h-3" />
-            <span>Info</span>
-          </span>
-        );
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent"></div>
-      </div>
-    );
-  }
+  const { data, error, reload } = useLoad<Log>(`/admin/audit-log?page=${page}&limit=20${severity && `&severity=${severity}`}`, "platform_admin");
 
   return (
-    <div className="space-y-6 py-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-extrabold text-primary flex items-center gap-2">
-            <Activity className="w-6 h-6 text-accent" />
-            <span>Platform Audit Log & Security Events</span>
-          </h1>
-          <p className="text-xs text-gray-500">
-            Immutable administrative oversight and active threat monitoring audit trail.
-          </p>
-        </div>
-
-        <Link
-          href="/admin"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-accent transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Admin Console</span>
-        </Link>
-      </div>
-
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap gap-2">
-        <button
-          onClick={() => handleFilterChange("")}
-          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-            severityFilter === ""
-              ? "bg-accent text-white shadow-sm"
-              : "bg-surface-card border border-gray-200 text-gray-600 hover:bg-gray-100"
-          }`}
-        >
-          All Events
-        </button>
-        <button
-          onClick={() => handleFilterChange("security_alert")}
-          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-            severityFilter === "security_alert"
-              ? "bg-rose-600 text-white shadow-sm"
-              : "bg-surface-card border border-gray-200 text-rose-700 hover:bg-rose-50"
-          }`}
-        >
-          <ShieldAlert className="w-3.5 h-3.5" />
-          <span>Security Alerts</span>
-        </button>
-        <button
-          onClick={() => handleFilterChange("warning")}
-          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-            severityFilter === "warning"
-              ? "bg-amber-600 text-white shadow-sm"
-              : "bg-surface-card border border-gray-200 text-amber-700 hover:bg-amber-50"
-          }`}
-        >
-          <AlertTriangle className="w-3.5 h-3.5" />
-          <span>Warnings & Throttles</span>
-        </button>
-        <button
-          onClick={() => handleFilterChange("info")}
-          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-            severityFilter === "info"
-              ? "bg-accent text-white shadow-sm"
-              : "bg-surface-card border border-gray-200 text-gray-600 hover:bg-gray-100"
-          }`}
-        >
-          Governance
-        </button>
-      </div>
-
-      {/* Audit Log Table */}
-      <div className="bg-surface-card rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-        {loading ? (
-          <div className="p-12 text-center text-xs text-gray-400 flex items-center justify-center gap-2">
-            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-accent"></div>
-            <span>Loading security logs...</span>
-          </div>
-        ) : logs.length === 0 ? (
-          <div className="p-12 text-center text-xs text-gray-400">
-            No audit logs match the selected filter.
-          </div>
-        ) : (
-          <div className="divide-y divide-gray-100">
-            {logs.map((log) => (
-              <div key={log.id} className="p-5 space-y-2 hover:bg-surface/50 transition-colors">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {getSeverityBadge(log.severity)}
-                    <span className="text-xs font-mono font-bold text-primary">
-                      {log.action.replace(/_/g, " ")}
-                    </span>
-                    <span className="text-xs text-gray-500">
-                      Target: <span className="font-semibold text-gray-700">{log.targetType}</span>
-                      {log.targetId && (
-                        <span className="font-mono text-[11px] ml-1">
-                          ({log.targetId.substring(0, 8)}...)
-                        </span>
-                      )}
-                    </span>
+    <Page title="Log" lede="Decisions made by staff, and things the system refused or found suspicious. Newest first.">
+      <Tabs label="Show" value={severity} onChange={(v) => { setSeverity(v); setPage(1); }}
+        options={[["", "Everything"], ["security_alert", "Alerts"], ["warning", "Warnings"], ["info", "Routine"]]} />
+      {!data || error ? <Waiting error={error} retry={reload} /> : data.auditLogs.length === 0 ? <Empty title="Nothing logged." /> : (
+        <>
+          <ul className={`${s.rows} ${s.log}`}>
+            {data.auditLogs.map((e) => {
+              const [tone, label] = SEVERITY[e.severity] ?? ["plain", e.severity];
+              const details = Object.entries(e.metadata ?? {}).filter(([, v]) => v !== null && v !== "");
+              return (
+                <li key={e.id}>
+                  <div className={s.what}>
+                    <strong>{words(e.action)}</strong>
+                    <p>By {e.actor?.email ?? (e.ipAddress ? `someone not signed in, from ${e.ipAddress}` : "the system")}</p>
+                    {(details.length > 0 || e.targetId) && (
+                      <details>
+                        <summary>Details</summary>
+                        <dl className={s.facts}>
+                          {e.targetId && <div><dt>{words(e.targetType)}</dt><dd className={s.mono}>{e.targetId}</dd></div>}
+                          {details.map(([k, v]) => <div key={k}><dt>{words(k)}</dt><dd className={s.mono}>{show(v)}</dd></div>)}
+                        </dl>
+                      </details>
+                    )}
                   </div>
-
-                  <span className="text-xs text-gray-400">
-                    {new Date(log.createdAt).toLocaleString()}
-                  </span>
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-gray-500">
-                  <p>
-                    Actor:{" "}
-                    <span className="font-semibold text-gray-800">
-                      {log.actor?.email ||
-                        (log.ipAddress ? `Anonymous / Attacker (${log.ipAddress})` : "System Service")}
-                    </span>
-                  </p>
-
-                  {log.metadata && (
-                    <pre className="font-mono text-[11px] bg-surface p-1.5 rounded border border-gray-200 overflow-x-auto max-w-xl">
-                      {JSON.stringify(log.metadata)}
-                    </pre>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Pagination controls */}
-        {pagination && pagination.totalPages > 1 && (
-          <div className="p-4 border-t border-gray-100 flex items-center justify-between text-xs text-gray-600 bg-surface">
-            <span>
-              Page {pagination.page} of {pagination.totalPages} ({pagination.total} total logs)
-            </span>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setPage((p) => Math.max(p - 1, 1))}
-                disabled={page <= 1}
-                className="px-3 py-1.5 bg-surface-card hover:bg-gray-100 border border-gray-300 rounded-lg font-semibold disabled:opacity-40 flex items-center gap-1"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                <span>Prev</span>
-              </button>
-              <button
-                onClick={() => setPage((p) => Math.min(p + 1, pagination.totalPages))}
-                disabled={page >= pagination.totalPages}
-                className="px-3 py-1.5 bg-surface-card hover:bg-gray-100 border border-gray-300 rounded-lg font-semibold disabled:opacity-40 flex items-center gap-1"
-              >
-                <span>Next</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+                  <time dateTime={e.createdAt}>{new Date(e.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
+                  <Status tone={tone}>{label}</Status>
+                </li>
+              );
+            })}
+          </ul>
+          {data.pagination.totalPages > 1 && (
+            <nav aria-label="Log pages" className={s.actions} style={{ marginTop: 24 }}>
+              <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={s.plain}>Newer</button>
+              <button type="button" disabled={page >= data.pagination.totalPages} onClick={() => setPage(page + 1)} className={s.plain}>Older</button>
+              <span className={s.soft} role="status">Page {data.pagination.page} of {data.pagination.totalPages}</span>
+            </nav>
+          )}
+        </>
+      )}
+    </Page>
   );
 }

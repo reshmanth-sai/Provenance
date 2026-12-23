@@ -26,8 +26,7 @@
 .certificate p, .line span { -webkit-text-stroke: 9px var(--paper); paint-order: stroke fill; }
 .line { position: relative; display: inline-block; font-family: var(--font-caslon), "Libre Caslon Text", Georgia, serif; line-height: 1.12; letter-spacing: -0.02em; cursor: text; }
 .line span { white-space: pre; display: block; transition: color 200ms ease; }
-/* [id] repeats outrank the dark-mode input rules in globals.css */
-.line input[id][id][id] { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: none !important; font: inherit; letter-spacing: inherit; text-align: center; color: transparent !important; -webkit-text-stroke: 0; caret-color: var(--ink); }
+.line input { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-align: center; color: transparent; -webkit-text-stroke: 0; caret-color: var(--ink); }
 /* the solid line under the words is the focus mark here */
 .page .line input:focus-visible { outline: none; }
 .line::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0.02em; height: 2px; background: repeating-linear-gradient(90deg, var(--ink) 0 5px, transparent 5px 11px); opacity: 0.45; transition: opacity 160ms ease; }
@@ -96,8 +95,8 @@
 .deep { background: var(--deep); color: var(--on-deep); --petrol: #9fd6dc; }
 .deep > * { align-items: center; }
 .check { display: flex; gap: 8px; padding: 7px; border-radius: 5px; background: #fff; }
-.check input[id][id][id] { flex: 1; min-width: 0; min-height: 50px; padding: 0 14px; border: 0; border-radius: 3px; background: none !important; color: #10181c !important; font-size: 17px; }
-.check input[id][id][id]::placeholder { color: #5c6970 !important; }
+.check input { flex: 1; min-width: 0; min-height: 50px; padding: 0 14px; border: 0; border-radius: 3px; background: none; color: #10181c; font-size: 17px; }
+.check input::placeholder { color: #5c6970; }
 .check .button { background: #0f4456; color: #fff; min-height: 50px; }
 .help { margin-top: 12px; font-size: 16px; color: var(--on-deep-soft); min-height: 1.55em; }
 .doors { display: flex; flex-wrap: wrap; gap: 4px 26px; margin-top: 18px; }

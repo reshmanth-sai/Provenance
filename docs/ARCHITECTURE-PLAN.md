@@ -407,9 +407,9 @@ Estimates assume one developer working with AI help, and are rough.
 ### Phase 2: UI rebuild, mobile and PWA (2–3 weeks)
 - [ ] **Upgrade:** Tailwind 4. (Next 16 and React 19 already landed in Phase 0.)
 - [ ] **Design system:** `DESIGN.md`, semantic tokens and shadcn/ui components.
-- [ ] **App shells:** role-based layouts with a sidebar on desktop and bottom tabs on phones.
+- [ ] **App shells:** the header shows each role its own links, with a menu on phones. The sidebar and bottom tabs are not built.
 - [ ] **Public pages:** verify and profile rendered on the server, with link-preview images and the holder's name.
-- [ ] **Redesigned screens:** add credential, issuer review, credential detail, admin applications and landing.
+- [x] **Redesigned screens:** landing, check pages, and every sign-in, graduate, institution and admin screen, in light and dark. Built with CSS modules in `components/register`, not shadcn/ui.
 - [ ] **Mobile features:** camera upload, QR scanner, Web Share, and the PWA (manifest, service worker, install, push).
 - [ ] **Quality checks:** Playwright and axe at 390 px and 1440 px, in both themes.
 

@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { MailWarning } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { s } from "./register";
 
 export default function VerifyEmailBanner() {
   const { user, apiFetch } = useAuth();
@@ -22,15 +22,10 @@ export default function VerifyEmailBanner() {
   };
 
   return (
-    <div className="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-amber-900">
-      <MailWarning className="w-4 h-4 shrink-0" />
-      <span className="flex-1 min-w-48">
-        Confirm your email ({user.email}). Until then your profile stays private and you cannot request verification.
-      </span>
-      <span role="status">{status}</span>
-      <button type="button" onClick={resend} className="min-h-11 px-3 font-semibold underline">
-        Resend email
-      </button>
+    <div className={s.notice}>
+      <b>Confirm your email</b>
+      Open the link we sent to {user.email}. Until then your page stays private and you can’t ask anyone to confirm a degree.{" "}
+      <button type="button" onClick={resend} className={s.link}>Send it again</button> <span role="status">{status}</span>
     </div>
   );
 }

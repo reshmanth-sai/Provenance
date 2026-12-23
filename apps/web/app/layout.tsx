@@ -72,7 +72,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="bg-page text-primary antialiased min-h-screen flex flex-col font-sans ">
+      <body className="bg-paper text-ink antialiased min-h-screen flex flex-col font-sans">
         <ThemeProvider>
           <AuthProvider>
             <Navbar />

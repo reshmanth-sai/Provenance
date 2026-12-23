@@ -2,14 +2,22 @@ import { startAuthentication, startRegistration } from "@simplewebauthn/browser"
 
 type ApiFetch = (path: string, options?: RequestInit) => Promise<Response>;
 
-/** Sends JSON and returns the answer, or throws with the API's message. */
+export type SendError = Error & { status?: number; institutionStatus?: string };
+
+/** Sends JSON (or a form) and returns the answer, or throws with the API's message. */
 export async function send(apiFetch: ApiFetch, method: string, path: string, body?: unknown) {
+  const form = body instanceof FormData;
   const res = await apiFetch(path, {
     method,
-    ...(body !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    ...(form ? { body } : body !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  }).catch(() => {
+    throw new Error("The server could not be reached. Check your connection and try again.");
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error || "Something went wrong. Please try again.");
+  if (!res.ok) {
+    const error: SendError = new Error(json.error || "Something went wrong. Please try again.");
+    throw Object.assign(error, { status: res.status, institutionStatus: json.institutionStatus });
+  }
   return json;
 }
 

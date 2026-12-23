@@ -40,6 +40,7 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
         issuer: { select: { name: true } },
         document: { select: { analysisStatus: true } },
         verificationRequests: { orderBy: { requestedAt: "desc" }, take: 1, select: { rejectionReason: true } },
+        credentialEvents: { orderBy: { seq: "asc" }, take: 1, select: { contentHash: true, hashVersion: true } },
       },
     });
     res.status(200).json({
@@ -52,6 +53,7 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
         issueDate: c.issueDate,
         documentId: c.documentId,
         analysisStatus: c.document?.analysisStatus ?? null,
+        fingerprint: c.credentialEvents[0]?.hashVersion === 2 ? c.credentialEvents[0].contentHash : null,
         rejectionReason: c.status === "rejected" ? (c.verificationRequests[0]?.rejectionReason ?? null) : null,
       })),
     });
