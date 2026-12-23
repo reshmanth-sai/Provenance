@@ -137,10 +137,12 @@
 .copy code { flex: 1; min-width: 0; padding: 12px 0; font-size: 15px; overflow-wrap: anywhere; user-select: all; }
 .copy .link { padding: 0 14px; }
 
-@media (max-width: 1000px) {
+@media (max-width: 1200px) {
   .review { grid-template-columns: minmax(0, 1fr); }
   .viewer { position: static; }
   .sheets { max-height: 66dvh; }
+}
+@media (max-width: 1000px) {
   .behind { display: none; }
 }
 @media (max-width: 600px) {

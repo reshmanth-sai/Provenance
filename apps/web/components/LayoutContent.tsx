@@ -3,6 +3,9 @@
 import React, { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "../context/AuthContext";
+import { isAppPage } from "../lib/home";
+import AppNav from "./AppNav";
+import nav from "./app-nav.module.css";
 import VerifyEmailBanner from "./VerifyEmailBanner";
 
 export default function LayoutContent({
@@ -26,6 +29,18 @@ export default function LayoutContent({
 
   if (fullWidth) {
     return <main className="flex-1 w-full overflow-x-clip">{children}</main>;
+  }
+
+  if (isAppPage(pathname)) {
+    return (
+      <div data-app className={nav.shell}>
+        <AppNav />
+        <main>
+          <VerifyEmailBanner />
+          {!blocked && children}
+        </main>
+      </div>
+    );
   }
 
   return (

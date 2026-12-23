@@ -15,6 +15,11 @@ const button = (name) => async (page) => {
   await page.locator("dialog[open]").waitFor();
 };
 
+/** Only phones have the More sheet. */
+const more = async (page) => {
+  if (page.viewportSize().width < 1024) await button("More")(page);
+};
+
 // [address, what must be on screen before checking, a dialog to open]
 const VISITS = {
   public: [
@@ -23,9 +28,9 @@ const VISITS = {
     ["/verify", "h1"], ["/verify/example", "dl"], ["/verify/cred-clara-stanford-ms", "dl"], ["/verify/cred-alex-aws-revoked", "dl"],
     ["/verify/no-such-record", "h1"], ["/u/clara_o", "li"], ["/u/no-such-person", "h1"], ["/no-such-page", "h1"],
   ],
-  graduate: [["/dashboard", "li"], ["/dashboard/upload", "form"], ["/dashboard/profile", "form"]],
+  graduate: [["/dashboard", "main li"], ["/dashboard", "main li", more], ["/dashboard/upload", "form"], ["/dashboard/profile", "form"]],
   institution: [
-    ["/issuer/queue", "main li"], ["/issuer/queue/req-clara-cloud-pending", "dl"],
+    ["/issuer/queue", "main li"], ["/issuer/queue", "main li", more], ["/issuer/queue/req-clara-cloud-pending", "dl"],
     ["/issuer/queue/req-clara-cloud-pending", "dl", button("Yes, confirm it")],
     ["/issuer/queue/req-clara-cloud-pending", "dl", button("Turn it down")],
     ["/issuer/credentials", "main li"], ["/issuer/credentials", "main li", button(/^Withdraw/)],
@@ -82,7 +87,7 @@ const missed = globSync("**/page.tsx", { cwd: new URL("../app", import.meta.url)
 if (missed.length) throw new Error(`Pages this check never opens: ${missed.join(", ")}`);
 
 const browser = await chromium.launch();
-for (const [who, visits] of Object.entries(VISITS)) {
+await Promise.all(Object.entries(VISITS).map(async ([who, visits]) => {
   // Reduced motion, so nothing is measured halfway through a fade.
   const context = await browser.newContext({ reducedMotion: "reduce" });
   const page = await context.newPage();
@@ -111,7 +116,7 @@ for (const [who, visits] of Object.entries(VISITS)) {
     }
   }
   await context.close();
-}
+}));
 await browser.close();
 
 for (const [what, where] of found) console.log(`\n${what}\n    on ${where.slice(0, 4).join(", ")}${where.length > 4 ? ` and ${where.length - 4} more` : ""}`);

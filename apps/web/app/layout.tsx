@@ -20,6 +20,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover", // lets the tab bar reach the edge and keep clear of the home bar
   themeColor: "#FCFDFC",
 };
 

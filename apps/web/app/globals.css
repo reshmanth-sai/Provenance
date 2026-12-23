@@ -21,6 +21,7 @@
   --seal-bad-1: #8E1F14;
   --seal-bad-2: #D2422B;
   --seal-bad-3: #C2602A;
+  --tab-bar: calc(61px + env(safe-area-inset-bottom));
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
@@ -48,4 +49,11 @@ html.dark {
   html { scroll-behavior: smooth; }
 }
 
-body { overflow-x: clip; }
+body { overflow-x: clip; padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+
+/* Moving to a field or link must not leave it under the header or the tab bar. */
+html { scroll-padding-top: 80px; }
+html:has([data-app]) { scroll-padding-bottom: calc(var(--tab-bar) + 16px); }
+
+/* The footer sells the site to visitors; signed-in pages have their own menu. */
+[data-app] + footer { display: none; }

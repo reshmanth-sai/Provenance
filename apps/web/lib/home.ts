@@ -6,3 +6,6 @@ export function homeFor(user: User): string {
   if (user.role === "issuer_staff") return "/issuer/queue";
   return user.role === "platform_admin" ? "/admin" : "/dashboard";
 }
+
+/** Pages only a signed-in user sees. They carry the app menu, and leave room for it before we know who is here. */
+export const isAppPage = (pathname: string) => /^\/(dashboard|issuer|admin|security)(\/|$)/.test(pathname);
