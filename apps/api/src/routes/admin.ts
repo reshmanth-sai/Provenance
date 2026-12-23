@@ -24,6 +24,7 @@ router.get("/institutions", async (req: Request, res: Response): Promise<void> =
     const institutions = await prisma.issuer.findMany({
       where: whereClause,
       orderBy: { createdAt: "desc" },
+      include: { members: { select: { role: true, user: { select: { email: true } } } } },
     });
 
     res.status(200).json({ institutions });
@@ -69,15 +70,22 @@ router.post("/institutions/:id/approve", async (req: Request, res: Response): Pr
       return;
     }
 
-    const [updatedIssuer] = await prisma.$transaction([
-      prisma.issuer.update({
-        where: { id },
+    if (existing.status !== "pending") {
+      res.status(409).json({ error: `This institution is already ${existing.status}` });
+      return;
+    }
+
+    const [, updatedIssuer] = await prisma.$transaction([
+      // Conditional on pending so two admins clicking at once cannot both act.
+      prisma.issuer.updateMany({
+        where: { id, status: "pending" },
         data: {
           status: "approved",
           approvedBy: adminId,
           approvedAt: new Date(),
         },
       }),
+      prisma.issuer.findUniqueOrThrow({ where: { id } }),
       prisma.auditLog.create({
         data: {
           actorId: adminId,
@@ -120,13 +128,20 @@ router.post("/institutions/:id/reject", async (req: Request, res: Response): Pro
       return;
     }
 
-    const [updatedIssuer] = await prisma.$transaction([
-      prisma.issuer.update({
-        where: { id },
+    if (existing.status !== "pending") {
+      res.status(409).json({ error: `This institution is already ${existing.status}` });
+      return;
+    }
+
+    const [, updatedIssuer] = await prisma.$transaction([
+      // Conditional on pending so two admins clicking at once cannot both act.
+      prisma.issuer.updateMany({
+        where: { id, status: "pending" },
         data: {
           status: "rejected",
         },
       }),
+      prisma.issuer.findUniqueOrThrow({ where: { id } }),
       prisma.auditLog.create({
         data: {
           actorId: adminId,

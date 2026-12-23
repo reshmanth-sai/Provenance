@@ -21,7 +21,8 @@ export function findConnector(claimedIssuerName: string | null | undefined): Iss
     if (
       connector.id === normalized ||
       connector.displayName.toLowerCase() === normalized ||
-      connector.aliases.some((alias) => normalized.includes(alias) || alias.includes(normalized))
+      // Whole-name match only: substring matching sent lookups for "e", "google" or "meta" to Coursera.
+      connector.aliases.includes(normalized)
     ) {
       return connector;
     }

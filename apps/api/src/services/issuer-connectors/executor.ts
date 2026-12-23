@@ -207,7 +207,7 @@ export async function executeIssuerLookup(params: {
       lastHttpStatus = response.status;
 
       // Control 8: Safe request logging (never log response bodies or private identifiers)
-      console.log(`[ISSUER-LOOKUP] ${new Date().toISOString()} | Host: ${connector.host} | Path: ${currentUrl.pathname} | Code: ${code} (${codeSource}) | Status: ${response.status} | Duration: ${durationMs}ms | Hop: ${redirectHops + 1} | Budget: ${budget ? `${budget.outboundRequestCount}/${budget.maxOutboundRequests}` : 'N/A'}`);
+      console.log(`[ISSUER-LOOKUP] ${new Date().toISOString()} | Host: ${connector.host} | Path: ${currentUrl.pathname} | Code source: ${codeSource} | Status: ${response.status} | Duration: ${durationMs}ms | Hop: ${redirectHops + 1} | Budget: ${budget ? `${budget.outboundRequestCount}/${budget.maxOutboundRequests}` : 'N/A'}`);
 
       // Handle Redirect (3xx) — Follow ONLY if same-host and under hop limit
       if (response.status >= 300 && response.status < 400) {
@@ -217,7 +217,13 @@ export async function executeIssuerLookup(params: {
           break;
         }
 
-        const nextUrl = new URL(locationHeader, currentUrl);
+        let nextUrl: URL;
+        try {
+          nextUrl = new URL(locationHeader, currentUrl);
+        } catch {
+          console.warn(`[ISSUER-LOOKUP] Redirect ${response.status} has an unparseable Location header`);
+          break;
+        }
 
         // Re-assert exact host equality and https
         if (nextUrl.host !== connector.host || nextUrl.protocol !== "https:") {

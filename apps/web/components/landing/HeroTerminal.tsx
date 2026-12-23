@@ -16,25 +16,25 @@ interface SamplePreset {
 
 const SAMPLE_PRESETS: SamplePreset[] = [
   {
-    id: "mit-cs-2024",
-    name: "MIT Master of Science",
-    issuer: "Massachusetts Institute of Technology",
+    id: "demo-msc-2024",
+    name: "Master of Science (demo)",
+    issuer: "Northbridge Institute of Technology",
     degree: "Computer Science & AI",
     hash: "a4f89d81e3a6c2f901b74c5d8e9f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f",
     blockHeight: 412,
   },
   {
-    id: "stanford-bio-2023",
-    name: "Stanford Postdoctoral Fellow",
-    issuer: "Stanford University",
+    id: "demo-postdoc-2023",
+    name: "Postdoctoral Fellowship (demo)",
+    issuer: "Westmere University",
     degree: "Genomics & Bio-Informatics",
     hash: "f2c4e6a8d0b2c4e6a8d0b2c4e6a8d0b2c4e6a8d0b2c4e6a8d0b2c4e6a8d0b2c4",
     blockHeight: 418,
   },
   {
-    id: "oxford-jur-2025",
-    name: "Oxford Bachelor of Civil Law",
-    issuer: "University of Oxford",
+    id: "demo-bcl-2025",
+    name: "Bachelor of Civil Law (demo)",
+    issuer: "Ashcombe College of Law",
     degree: "International Jurisprudence",
     hash: "9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b",
     blockHeight: 423,
@@ -45,7 +45,7 @@ export default function HeroTerminal() {
   const router = useRouter();
   const [selectedPreset, setSelectedPreset] = useState<SamplePreset>(SAMPLE_PRESETS[0]);
   const [activeHash, setActiveHash] = useState(SAMPLE_PRESETS[0].hash);
-  const [computeTime, setComputeTime] = useState(0.7);
+  const [computeTime, setComputeTime] = useState<number | null>(null);
   const [isComputing, setIsComputing] = useState(false);
   const [customInput, setCustomInput] = useState("");
   const [isTampered, setIsTampered] = useState(false);
@@ -95,7 +95,7 @@ export default function HeroTerminal() {
     setTimeout(() => {
       setSelectedPreset(preset);
       setActiveHash(preset.hash);
-      setComputeTime(0.6 + Math.random() * 0.4);
+      setComputeTime(null); // presets are precomputed; only a real local hash gets a timing
       setIsComputing(false);
       setIsTampered(false);
     }, 180);
@@ -103,8 +103,9 @@ export default function HeroTerminal() {
 
   const handleVerifySubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const query = customInput.trim() || selectedPreset.id;
-    router.push(`/verify/${query}`);
+    // Presets are illustrative only; only a real ID the user typed is looked up.
+    const query = customInput.trim();
+    if (query) router.push(`/verify/${encodeURIComponent(query)}`);
   };
 
   return (
@@ -123,15 +124,15 @@ export default function HeroTerminal() {
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1.5 text-emerald-600 dark:text-phosphor font-semibold">
               <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-phosphor animate-ping" />
-              <span>CONSENSUS_HEIGHT: #429</span>
+              <span>DEMO DATA</span>
             </span>
             <span className="text-slate-300 dark:text-white/20">/</span>
-            <span>SPEC: RFC-6962 APPEND-ONLY</span>
+            <span>PER-INSTITUTION HASH CHAIN</span>
           </div>
 
           <div className="flex items-center gap-4 text-slate-500">
-            <span>SIG: ECDSA_SECP256R1</span>
-            <span className="hidden sm:inline">ZERO_KNOWLEDGE_PROOF: ENFORCED</span>
+            <span>SHA-256</span>
+            <span className="hidden sm:inline">ISSUER-CONFIRMED</span>
           </div>
         </motion.div>
 
@@ -155,9 +156,9 @@ export default function HeroTerminal() {
             transition={{ duration: 0.8, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="text-base sm:text-xl text-slate-600 dark:text-slate-400 max-w-3xl font-normal leading-relaxed"
           >
-            Provenance pairs deterministic 6-stage document forensics with a per-issuer, append-only SHA-256
-            hash chain. Confirmed credentials cannot be altered, forged, or quietly purged without breaking
-            the cryptographic consensus of the ledger.
+            Provenance pairs automated document checks with a per-issuer, append-only SHA-256
+            hash chain. Credentials are marked verified only when the issuing institution confirms them, and
+            every decision is recorded in that institution's chain.
           </motion.p>
         </div>
 
@@ -182,7 +183,7 @@ export default function HeroTerminal() {
             <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
               <span className="flex items-center gap-1 text-emerald-600 dark:text-phosphor font-medium">
                 <Zap className="w-3 h-3" />
-                <span>COMPUTE_LATENCY: {computeTime}ms</span>
+                <span>{computeTime === null ? "DEMO PRESET" : `HASHED IN ${computeTime}ms`}</span>
               </span>
               <span>•</span>
               <span>ALGO: SHA-256</span>
@@ -252,7 +253,7 @@ export default function HeroTerminal() {
               </div>
             </div>
 
-            {/* Right Display Panel: Raw Digest, Merkle Root, and Chain Verification */}
+            {/* Right Display Panel: Raw Digest and Chain Verification */}
             <div className="lg:col-span-7 p-6 sm:p-8 space-y-6 flex flex-col justify-between">
               <div className="space-y-5">
                 {/* Status Banner */}
@@ -263,7 +264,11 @@ export default function HeroTerminal() {
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-phosphor" />
                     <span className="text-xs font-mono font-semibold text-emerald-600 dark:text-phosphor">
-                      {isComputing ? "COMPUTING_DIGEST..." : "LEDGER_VERIFIED"}
+                      {isComputing
+                        ? "COMPUTING_DIGEST..."
+                        : selectedPreset.id === "custom-upload"
+                          ? "HASHED LOCALLY · NOT CHECKED AGAINST ANY CHAIN"
+                          : "DEMO ENTRY"}
                     </span>
                   </div>
                 </div>
@@ -282,12 +287,12 @@ export default function HeroTerminal() {
                   </div>
                 </div>
 
-                {/* Merkle Node Path */}
+                {/* Ledger position and issuer */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
                   <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-obsidian-surface border border-slate-200 dark:border-white/10 space-y-1">
                     <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase">Target Ledger Leaf</span>
                     <p className="text-slate-900 dark:text-slate-200 truncate font-semibold">
-                      Block #{selectedPreset.blockHeight}
+                      {selectedPreset.id === "custom-upload" ? "Not on a chain" : `Entry #${selectedPreset.blockHeight}`}
                     </p>
                     <p className="text-[11px] text-slate-500 truncate">{selectedPreset.name}</p>
                   </div>
@@ -298,7 +303,7 @@ export default function HeroTerminal() {
                     </p>
                     <p className="text-[11px] text-emerald-600 dark:text-phosphor flex items-center gap-1 font-medium">
                       <CheckCircle2 className="w-3 h-3" />
-                      <span>ECDSA Signature Valid</span>
+                      <span>Sample record</span>
                     </p>
                   </div>
                 </div>
@@ -312,7 +317,7 @@ export default function HeroTerminal() {
                 <div className="relative flex-1">
                   <input
                     type="text"
-                    placeholder="Enter any Credential ID or Hash to audit..."
+                    placeholder="Paste a credential ID to verify..."
                     value={customInput}
                     onChange={(e) => setCustomInput(e.target.value)}
                     className="w-full px-4 py-3 bg-slate-50 dark:bg-white/[0.04] text-xs font-mono text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 border border-slate-200 dark:border-white/15 rounded-xl focus:outline-none focus:border-emerald-600 dark:focus:border-phosphor transition-all"
@@ -323,7 +328,7 @@ export default function HeroTerminal() {
                   data-cursor="OPEN"
                   className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 dark:bg-phosphor dark:hover:bg-emerald-400 text-white dark:text-obsidian font-semibold text-xs font-mono uppercase tracking-wider rounded-xl transition-all shadow-lg shadow-emerald-600/20 dark:shadow-phosphor/20 flex items-center justify-center gap-2 group"
                 >
-                  <span>Verify On Mainnet</span>
+                  <span>Verify</span>
                   <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                 </button>
               </form>

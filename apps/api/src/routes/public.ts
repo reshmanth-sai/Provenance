@@ -8,6 +8,12 @@ import { recordSecurityEvent } from "../services/security-logger.js";
 
 const router = Router();
 
+// Public credential data must not end up in search indexes.
+router.use(["/u", "/verify"], (_req, res, next) => {
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  next();
+});
+
 // Rate limiter for verification endpoints (30 requests per minute per IP)
 const verifyLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -188,8 +194,8 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request, res: Res
       return;
     }
 
-    // Verified or Revoked states (have chain entries)
-    if (!credential.issuerId) {
+    // Verified or Revoked states (have chain entries); an issuer that is not approved vouches for nothing
+    if (!credential.issuerId || credential.issuer?.status !== "approved") {
       res.status(200).json({
         ...baseResponse,
         verification: {
@@ -204,25 +210,18 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request, res: Res
     // 1. Audit the full issuer chain
     const auditResult = await verifyChain(credential.issuerId);
 
-    // 2. Fetch all events for this issuer in chronological sequence to determine 1-based positions
-    const allIssuerEvents = await prisma.credentialEvent.findMany({
-      where: { issuerId: credential.issuerId },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    // 2. This credential's own events; seq is its position in the issuer's chain
+    const ownEvents = await prisma.credentialEvent.findMany({
+      where: { issuerId: credential.issuerId, credentialId: credential.id },
+      orderBy: { seq: "asc" },
+      select: { id: true, eventType: true, seq: true },
     });
-
-    // 3. Filter down to this credential's own events
-    const credentialEvents = [];
-    for (let i = 0; i < allIssuerEvents.length; i++) {
-      const evt = allIssuerEvents[i];
-      if (evt.credentialId === credential.id) {
-        const audit = auditResult.events.find((e) => e.id === evt.id);
-        credentialEvents.push({
-          eventType: evt.eventType,
-          position: i + 1,
-          result: audit ? audit.result : "modified",
-        });
-      }
-    }
+    const auditById = new Map(auditResult.events.map((e) => [e.id, e.result]));
+    const credentialEvents = ownEvents.map((evt) => ({
+      eventType: evt.eventType,
+      position: evt.seq,
+      result: auditById.get(evt.id) ?? "modified",
+    }));
 
     const thisCredentialChainValid =
       auditResult.chainValid &&

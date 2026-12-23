@@ -28,8 +28,8 @@ export default function RegisterInstitutionPage() {
       return;
     }
 
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters");
+    if (password.length < 10) {
+      setError("Password must be at least 10 characters");
       return;
     }
 
@@ -82,7 +82,7 @@ export default function RegisterInstitutionPage() {
         </div>
         <h1 className="text-2xl font-extrabold text-primary">Register Issuing Institution</h1>
         <p className="text-xs text-gray-500 max-w-md mx-auto leading-relaxed">
-          Onboard your university, certifying body, or licensing board to issue cryptographically signed credentials and review candidate verification requests.
+          Onboard your university, certifying body, or licensing board to issue credentials recorded on a tamper-evident hash chain and review candidate verification requests.
         </p>
       </div>
 
@@ -126,7 +126,7 @@ export default function RegisterInstitutionPage() {
                 required
                 value={institutionName}
                 onChange={(e) => setInstitutionName(e.target.value)}
-                placeholder="e.g. Stanford University"
+                placeholder="e.g. Northbridge University"
                 className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
               />
             </div>
@@ -140,7 +140,7 @@ export default function RegisterInstitutionPage() {
                 required
                 value={domain}
                 onChange={(e) => setDomain(e.target.value)}
-                placeholder="e.g. stanford.edu"
+                placeholder="e.g. northbridge.edu"
                 className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
               />
             </div>
@@ -155,7 +155,7 @@ export default function RegisterInstitutionPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="e.g. registrar@stanford.edu"
+              placeholder="e.g. registrar@northbridge.edu"
               className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
             />
           </div>
@@ -170,7 +170,7 @@ export default function RegisterInstitutionPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 6 characters"
+                placeholder="At least 10 characters"
                 className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
               />
             </div>
@@ -193,7 +193,7 @@ export default function RegisterInstitutionPage() {
           <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl text-[11px] text-gray-600 leading-relaxed space-y-1">
             <p className="font-semibold text-gray-800">Institutional Attestation Protocol:</p>
             <p>
-              Registered institutions can review candidate-submitted documents, issue digital credentials, and cryptographically commit immutable block events to their institution&apos;s SHA-256 hash chain.
+              Registered institutions can review candidate-submitted documents, issue digital credentials, and record each decision on their institution&apos;s SHA-256 hash chain. Applications are reviewed by a platform administrator before going live.
             </p>
           </div>
 

@@ -1,8 +1,10 @@
-import { execSync } from "child_process";
+import { execFile } from "child_process";
+import { promisify } from "util";
+
+const execFileAsync = promisify(execFile);
 import fs from "fs";
 import path from "path";
 import os from "os";
-import tesseract from "node-tesseract-ocr";
 import { distance } from "fastest-levenshtein";
 import { prisma } from "@provenance/db";
 import {
@@ -123,9 +125,11 @@ function escapeRegex(s: string): string {
  */
 async function runTesseractTsv(imagePath: string): Promise<{ text: string | null; confidence: number | null }> {
   try {
-    const tsv = execSync(`tesseract "${imagePath}" stdout -l eng --psm 3 tsv 2>/dev/null`, {
+    // execFile: no shell, and it does not block the event loop while OCR runs.
+    const { stdout: tsv } = await execFileAsync("tesseract", [imagePath, "stdout", "-l", "eng", "--psm", "3", "tsv"], {
       encoding: "utf8",
       timeout: 30000,
+      maxBuffer: 10 * 1024 * 1024,
     });
 
     const lines = tsv.trim().split("\n");
@@ -153,13 +157,7 @@ async function runTesseractTsv(imagePath: string): Promise<{ text: string | null
 
     return { text, confidence };
   } catch (_err) {
-    // Fallback to basic tesseract wrapper if TSV execution fails
-    try {
-      const basicText = await tesseract.recognize(imagePath, { lang: "eng", oem: 1, psm: 3 });
-      return { text: basicText.trim() || null, confidence: null };
-    } catch (_basicErr) {
-      return { text: null, confidence: null };
-    }
+    return { text: null, confidence: null };
   }
 }
 

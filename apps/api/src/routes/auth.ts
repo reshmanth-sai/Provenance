@@ -4,7 +4,16 @@ import { prisma, hashPassword, comparePassword } from "@provenance/db";
 import { authenticateToken, requireRole, JwtTokenPayload, JWT_SECRET, JWT_REFRESH_SECRET } from "../middleware/auth.js";
 import { recordSecurityEvent } from "../services/security-logger.js";
 
+// shortcut: a short list of big public providers; Phase 1 domain verification (DNS TXT) replaces it.
+const FREEMAIL_DOMAINS = new Set([
+  "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com",
+  "icloud.com", "me.com", "proton.me", "protonmail.com", "aol.com", "gmx.com", "mail.com",
+  "zoho.com", "yandex.com", "rediffmail.com",
+]);
+
 const router = Router();
+
+const MIN_PASSWORD_LENGTH = 10;
 
 function getRefreshTokenCookieOptions(maxAge?: number): CookieOptions {
   const isProd = process.env.NODE_ENV === "production";
@@ -35,8 +44,8 @@ router.post("/register", async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    if (!password || typeof password !== "string" || password.length < 6) {
-      res.status(400).json({ error: "Password must be at least 6 characters" });
+    if (!password || typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
+      res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
       return;
     }
 
@@ -96,13 +105,33 @@ router.post("/register-institution", async (req: Request, res: Response): Promis
       return;
     }
 
-    if (!password || typeof password !== "string" || password.length < 6) {
-      res.status(400).json({ error: "Password must be at least 6 characters" });
+    if (!password || typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
+      res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
       return;
     }
 
-    const cleanDomain = domain.toLowerCase().trim();
+    const cleanDomain = domain.toLowerCase().trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
     const cleanEmail = email.toLowerCase().trim();
+
+    // The staff email must be on exactly the institution's own domain.
+    // shortcut: this does not prove the person controls that mailbox or the domain; email
+    // verification and a DNS TXT check come in Phase 1.
+    const emailParts = cleanEmail.split("@");
+    const emailDomain = emailParts.length === 2 && emailParts[0] ? emailParts[1] : "";
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cleanDomain)) {
+      res.status(400).json({ error: "Enter the institution's domain, for example northbridge.edu" });
+      return;
+    }
+    if (FREEMAIL_DOMAINS.has(cleanDomain)) {
+      res.status(400).json({ error: "Use your institution's own domain, not a public email provider" });
+      return;
+    }
+    if (emailDomain !== cleanDomain) {
+      res.status(400).json({
+        error: `Staff email domain (${emailDomain || "invalid"}) must match the institution domain (${cleanDomain})`,
+      });
+      return;
+    }
 
     // Check if domain is already registered
     const existingDomain = await prisma.issuer.findUnique({
@@ -142,10 +171,8 @@ router.post("/register-institution", async (req: Request, res: Response): Promis
         },
       });
 
-      const linkId = `${newIssuer.id}-${newUser.id}`.slice(0, 36);
       await tx.issuerUser.create({
         data: {
-          id: linkId,
           issuerId: newIssuer.id,
           userId: newUser.id,
           role: "staff",
@@ -170,6 +197,11 @@ router.post("/register-institution", async (req: Request, res: Response): Promis
       },
     });
   } catch (error) {
+    // Two sign-ups racing past the existence checks hit the unique index instead.
+    if ((error as { code?: string })?.code === "P2002") {
+      res.status(409).json({ error: "An institution or account with these details already exists" });
+      return;
+    }
     console.error("Institution registration error:", error);
     res.status(500).json({ error: "Internal server error during institution registration" });
   }

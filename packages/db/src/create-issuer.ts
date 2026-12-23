@@ -15,7 +15,7 @@ Usage:
   npx tsx packages/db/src/create-issuer.ts "<Institution Name>" "<domain>" "<staffEmail>" "<staffPassword>" [autoApprove: true|false]
 
 Example:
-  npx tsx packages/db/src/create-issuer.ts "MIT" "mit.edu" "registrar@mit.edu" "MitPass123!" true
+  npx tsx packages/db/src/create-issuer.ts "Northbridge University" "northbridge.edu" "registrar@northbridge.edu" "<a long password>" true
 ================================================================================
 `);
     process.exit(1);
@@ -62,21 +62,11 @@ Example:
   console.log(`   -> Staff User created: ${staffUser.email} (Role: ${staffUser.role})`);
 
   // 3. Link Staff to Issuer
-  const linkId = `${issuer.id}-${staffUser.id}`.slice(0, 36);
-  await prisma.issuerUser.upsert({
-    where: { id: linkId },
-    update: {
-      issuerId: issuer.id,
-      userId: staffUser.id,
-      role: "staff",
-    },
-    create: {
-      id: linkId,
-      issuerId: issuer.id,
-      userId: staffUser.id,
-      role: "staff",
-    },
-  });
+  // The old id was `${issuer.id}-${user.id}`.slice(0, 36), i.e. just issuer.id, so a second staff member replaced the first.
+  const existingLink = await prisma.issuerUser.findFirst({ where: { issuerId: issuer.id, userId: staffUser.id } });
+  if (!existingLink) {
+    await prisma.issuerUser.create({ data: { issuerId: issuer.id, userId: staffUser.id, role: "staff" } });
+  }
 
   console.log(`   -> Staff successfully linked to ${issuer.name}`);
 
@@ -88,7 +78,6 @@ Institution:   ${issuer.name}
 Domain:        ${issuer.domain}
 Status:        ${issuer.status}
 Staff Email:   ${staffUser.email}
-Staff Password:${staffPassword}
 Login URL:     http://localhost:3000/login
 ================================================================================
 `);

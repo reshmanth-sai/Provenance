@@ -46,9 +46,9 @@ const LAYERS: LayerData[] = [
     highlight: "Authentic physical diploma rendering with vector seals and calligraphy.",
     details: [
       { label: "Document Type", value: "Master of Science in Computer Science" },
-      { label: "Issuing Entity", value: "Massachusetts Institute of Technology" },
+      { label: "Issuing Entity", value: "Northbridge Institute of Technology (demo)" },
       { label: "Conferral Date", value: "June 05, 2024" },
-      { label: "Latin Honors", value: "Summa Cum Laude (Top 1%)" },
+      { label: "Latin Honors", value: "Summa Cum Laude" },
       { label: "Seal Format", value: "High-Fidelity Vector Stamp + Ribbon" },
       { label: "Signatures", value: "President & Provost Dual Key Signoff" },
     ],
@@ -58,17 +58,17 @@ const LAYERS: LayerData[] = [
     step: "02",
     title: "Layer 02 // Sanitized Structured Claims",
     category: "IDENTITY METADATA",
-    badge: "W3C_VC_JSONLD",
+    badge: "STRUCTURED_JSON",
     description:
-      "Zero-leakage W3C Verifiable Credential claims. Excludes student email, telephone, and private national IDs while preserving mathematical verification.",
-    highlight: "FERPA/GDPR compliant W3C claims without personal identifiable leakage.",
+      "The credential's key fields as structured data. The public verify page shows the credential, not the student's email or phone number.",
+    highlight: "Public verification shows the credential, not private contact details.",
     details: [
-      { label: "Candidate DID", value: "did:provenance:cand_88a91c0e" },
-      { label: "Issuer DID", value: "did:provenance:inst_mit_4419" },
-      { label: "Schema Spec", value: "https://provenance.network/schemas/v2.4" },
-      { label: "Revocation Path", value: "registry.provenance.network/mit/rev#412" },
-      { label: "Claim Scope", value: "Academic Degree & Cryptographic Provenance" },
-      { label: "Privacy Mode", value: "Zero-Knowledge Selective Disclosure Ready" },
+      { label: "Candidate", value: "cand_88a91c0e" },
+      { label: "Issuer", value: "inst_northbridge" },
+      { label: "Fields", value: "Type, title, issuer, issue year" },
+      { label: "Revocation", value: "Recorded as a chain event by the issuer" },
+      { label: "Claim Scope", value: "Academic degree" },
+      { label: "Privacy", value: "No email or phone on the public page" },
     ],
   },
   {
@@ -78,34 +78,33 @@ const LAYERS: LayerData[] = [
     category: "TAMPER FORENSICS",
     badge: "6_STAGE_SCAN",
     description:
-      "Automated 6-stage forensics cross-examining font anomalies, editing software artifacts, perceptual hash (pHash) layouts, and OCR character coordinate matching.",
-    highlight: "Sub-pixel font kernel matching and zero editing tool artifacts detected.",
+      "Automated document checks: file metadata (editing software, dates), a perceptual hash of the layout, and OCR text compared with what the candidate entered. They flag documents for a human reviewer; they do not prove authenticity.",
+    highlight: "Signals for the reviewer, not a verdict.",
     details: [
-      { label: "pHash Distance", value: "0.00 (Exact Institutional Template Match)" },
-      { label: "EXIF Scrubber", value: "Clean Binary Stream (0 Manipulation Headers)" },
-      { label: "OCR Concordance", value: "99.8% Lexical and Coordinate Match" },
-      { label: "Font Anomaly Check", value: "Monotype Garamond (100% Vector Parity)" },
-      { label: "Software Artifacts", value: "Zero Photoshop / GIMP / Canva Metadata" },
-      { label: "Color Space", value: "sRGB Profile Verified • Clean Gamma Curve" },
+      { label: "Perceptual Hash", value: "Compared with earlier uploads" },
+      { label: "File Metadata", value: "Producer, creator and dates read" },
+      { label: "OCR", value: "Text and confidence via Tesseract" },
+      { label: "Certificate Number", value: "Matched against OCR text" },
+      { label: "Editing Software", value: "Flagged if found in metadata" },
+      { label: "Outcome", value: "Signals shown to the issuer" },
     ],
   },
   {
     id: "cryptography",
     step: "04",
     title: "Layer 04 // Immutable Ledger Anchor",
-    category: "CRYPTOGRAPHIC CONSENSUS",
+    category: "TAMPER EVIDENCE",
     badge: "SHA256_CHAIN",
     description:
-      "The root mathematical anchor committed directly into the per-issuer append-only ledger protected by row-level database advisory locks.",
-    highlight: "Permanent SHA-256 hash locked into append-only cryptographic sequence.",
+      "When the issuer approves, an event is appended to that institution's SHA-256 hash chain. Each entry includes the previous entry's hash, so editing an old entry breaks every entry after it.",
+    highlight: "Edits to past entries are detectable.",
     details: [
       { label: "Content Digest", value: "0xa4f89d81e3a6c2f901b74c5d8e9f2a3b" },
       { label: "Parent Block Hash", value: "0xf2c4e6a8d0b2c4e6a8d0b2c4e6a8d0b2" },
-      { label: "Ledger Height", value: "Block #412 (Append-Only Sequence Root)" },
-      { label: "Signature Algorithm", value: "ECDSA_SECP256R1 (Hardware HSM)" },
-      { label: "Consensus Lock", value: "Row-Level Advisory Lock Sealed" },
-      { label: "Merkle Root", value: "0x77b0f1a923ec5418d99c4e019b88a91c" },
-    ],
+      { label: "Chain Position", value: "#412 in the issuer's chain" },
+      { label: "Hash Algorithm", value: "SHA-256 over canonical JSON" },
+      { label: "Ordering", value: "One writer at a time per issuer" },
+          ],
   },
 ];
 
@@ -524,12 +523,12 @@ export default function ExplodedCredential() {
 
                       {/* HIGH-FIDELITY LAYER CARD BODY */}
                       <div className="mt-3.5 space-y-2.5">
-                        {/* Layer 01: Authentic MIT Diploma Parchment */}
+                        {/* Layer 01: Sample diploma */}
                         {index === 0 && (
                           <div className="p-3 rounded-xl bg-[#FAF8F2] dark:bg-black/30 border border-[#E8E2D2] dark:border-white/10 space-y-2 text-center">
                             <div className="flex justify-center items-center gap-1 text-[9px] font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 font-bold">
                               <Award className="w-3 h-3 text-amber-600" />
-                              <span>MASSACHUSETTS INSTITUTE OF TECHNOLOGY</span>
+                              <span>NORTHBRIDGE INSTITUTE OF TECHNOLOGY</span>
                             </div>
                             <div className="text-[13px] font-display font-black text-slate-900 dark:text-white leading-tight">
                               ALEXANDER CHEN
@@ -540,31 +539,31 @@ export default function ExplodedCredential() {
                             <div className="flex items-center justify-center gap-2 pt-1 border-t border-[#E8E2D2]/70 dark:border-white/10 text-[9px] font-mono text-emerald-700 dark:text-phosphor">
                               <span>SUMMA CUM LAUDE</span>
                               <span>•</span>
-                              <span>MENS ET MANUS</span>
+                              <span>DEMO CREDENTIAL</span>
                             </div>
                           </div>
                         )}
 
-                        {/* Layer 02: W3C Verifiable Credential Structured Claims */}
+                        {/* Layer 02: structured claims */}
                         {index === 1 && (
                           <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-black/30 border border-slate-200 dark:border-white/10 space-y-1.5 font-mono text-[10px]">
                             <div className="flex items-center justify-between text-slate-500 pb-1 border-b border-slate-200 dark:border-white/10">
-                              <span>@context: W3C_VC_v2.0</span>
+                              <span>credential.json</span>
                               <span className="text-emerald-600 dark:text-phosphor">
-                                SIG_VALID
+                                DEMO
                               </span>
                             </div>
                             <div className="text-slate-800 dark:text-slate-200 truncate">
                               <span className="text-slate-400">subject: </span>
-                              did:provenance:cand_88a91c0e
+                              cand_88a91c0e
                             </div>
                             <div className="text-slate-800 dark:text-slate-200 truncate">
                               <span className="text-slate-400">issuer: </span>
-                              did:provenance:inst_mit_4419
+                              inst_northbridge
                             </div>
                             <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 text-[9px]">
                               <Lock className="w-2.5 h-2.5" />
-                              <span>FERPA PRIVACY SHIELD: ACTIVE</span>
+                              <span>NO CONTACT DETAILS SHOWN</span>
                             </div>
                           </div>
                         )}
@@ -614,7 +613,7 @@ export default function ExplodedCredential() {
                             </div>
                             <div className="text-[9px] text-emerald-300 flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                              <span>ECDSA_SECP256R1 CONSENSUS LOCKED</span>
+                              <span>PREVIOUS HASH LINKED</span>
                             </div>
                           </div>
                         )}

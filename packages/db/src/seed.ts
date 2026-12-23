@@ -28,11 +28,40 @@ function sha256Buffer(data: Buffer): string {
   return crypto.createHash("sha256").update(data).digest("hex");
 }
 
-function computeContentHash(canonicalData: any): string {
-  return sha256(deterministicSerialize(canonicalData));
+// Must match computeEntryHash (hashVersion 2) in apps/api/src/services/hash-chain.ts.
+function computeContentHash(
+  meta: { seq: number; prevHash: string | null; issuerId: string; credentialId: string; eventType: string; createdBy: string },
+  canonicalData: any
+): string {
+  const header = deterministicSerialize({ v: 2, ...meta });
+  return sha256(`provenance-chain\n${header}\n${deterministicSerialize(canonicalData)}`);
+}
+
+/**
+ * The seed resets demo data and creates accounts with publicly known passwords, so it must
+ * never run against a shared or production database by accident.
+ */
+function assertLocalDatabase(): void {
+  const url = process.env.DATABASE_URL || "";
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    // fall through: an unparsable URL is treated as non-local
+  }
+  const isLocal = ["localhost", "127.0.0.1", "::1", "postgres"].includes(host);
+  if (!isLocal && process.env.ALLOW_REMOTE_SEED !== "yes-i-am-sure") {
+    console.error(
+      `Refusing to seed: DATABASE_URL points at '${host || "an unparsable URL"}', not a local database.\n` +
+        "The seed creates accounts with publicly known passwords. If this really is a throwaway database,\n" +
+        "re-run with ALLOW_REMOTE_SEED=yes-i-am-sure."
+    );
+    process.exit(1);
+  }
 }
 
 async function main() {
+  assertLocalDatabase();
   console.log("🌱 Starting Canonical Provenance Database Seed...");
 
   // 1. Platform Admin User
@@ -93,9 +122,9 @@ async function main() {
     },
   });
 
-  // 3. Approved Issuer: Stanford University
-  const stanfordStaffEmail = "registrar@stanford.edu";
-  const stanfordStaffPass = "StanfordStaff123!";
+  // 3. Approved Issuer (fictional): Westmere University
+  const stanfordStaffEmail = "registrar@westmere.edu";
+  const stanfordStaffPass = "WestmereStaff123!";
   const stanfordStaffHash = await hashPassword(stanfordStaffPass);
 
   const stanfordStaffUser = await prisma.user.upsert({
@@ -109,16 +138,16 @@ async function main() {
   });
 
   const stanfordIssuer = await prisma.issuer.upsert({
-    where: { domain: "stanford.edu" },
+    where: { domain: "westmere.edu" },
     update: {
-      name: "Stanford University",
+      name: "Westmere University",
       status: "approved",
       approvedBy: adminUser.id,
       approvedAt: new Date("2026-02-01T14:30:00Z"),
     },
     create: {
-      name: "Stanford University",
-      domain: "stanford.edu",
+      name: "Westmere University",
+      domain: "westmere.edu",
       status: "approved",
       approvedBy: adminUser.id,
       approvedAt: new Date("2026-02-01T14:30:00Z"),
@@ -471,7 +500,7 @@ async function main() {
     },
   });
 
-  // Status F: Stanford Verified Credential (Clara M.S.)
+  // Status F: Westmere Verified Credential (Clara M.S.)
   const credStanford = await prisma.credential.upsert({
     where: { id: "cred-clara-stanford-ms" },
     update: { status: "verified" },
@@ -502,7 +531,10 @@ async function main() {
     issuedAt: "2026-01-20T10:00:00Z",
     issuedBy: acmeStaffUser.id,
   };
-  const acmeHash1 = computeContentHash(acmeData1);
+  const acmeHash1 = computeContentHash(
+    { seq: 1, prevHash: null, issuerId: acmeIssuer.id, credentialId: credRevoked.id, eventType: "issued", createdBy: acmeStaffUser.id },
+    acmeData1
+  );
   const eventAcme1 = await prisma.credentialEvent.create({
     data: {
       issuerId: acmeIssuer.id,
@@ -510,6 +542,8 @@ async function main() {
       eventType: "issued",
       canonicalData: acmeData1,
       contentHash: acmeHash1,
+      seq: 1,
+      hashVersion: 2,
       prevHash: null,
       createdAt: new Date("2026-01-20T10:00:00Z"),
       createdBy: acmeStaffUser.id,
@@ -526,7 +560,10 @@ async function main() {
     verifiedAt: "2026-02-12T14:00:00Z",
     verifiedBy: acmeStaffUser.id,
   };
-  const acmeHash2 = computeContentHash(acmeData2);
+  const acmeHash2 = computeContentHash(
+    { seq: 2, prevHash: acmeHash1, issuerId: acmeIssuer.id, credentialId: credVerified.id, eventType: "verified", createdBy: acmeStaffUser.id },
+    acmeData2
+  );
   const eventAcme2 = await prisma.credentialEvent.create({
     data: {
       issuerId: acmeIssuer.id,
@@ -534,6 +571,8 @@ async function main() {
       eventType: "verified",
       canonicalData: acmeData2,
       contentHash: acmeHash2,
+      seq: 2,
+      hashVersion: 2,
       prevHash: acmeHash1,
       createdAt: new Date("2026-02-12T14:00:00Z"),
       createdBy: acmeStaffUser.id,
@@ -549,7 +588,10 @@ async function main() {
     revokedBy: acmeStaffUser.id,
     reason: "Credential superseded by professional recertification",
   };
-  const acmeHash3 = computeContentHash(acmeData3);
+  const acmeHash3 = computeContentHash(
+    { seq: 3, prevHash: acmeHash2, issuerId: acmeIssuer.id, credentialId: credRevoked.id, eventType: "revoked", createdBy: acmeStaffUser.id },
+    acmeData3
+  );
   await prisma.credentialEvent.create({
     data: {
       issuerId: acmeIssuer.id,
@@ -557,6 +599,8 @@ async function main() {
       eventType: "revoked",
       canonicalData: acmeData3,
       contentHash: acmeHash3,
+      seq: 3,
+      hashVersion: 2,
       prevHash: acmeHash2,
       createdAt: new Date("2026-02-25T16:00:00Z"),
       createdBy: acmeStaffUser.id,
@@ -575,7 +619,10 @@ async function main() {
     issuedAt: "2026-02-05T09:30:00Z",
     issuedBy: stanfordStaffUser.id,
   };
-  const stanfordHash1 = computeContentHash(stanfordData1);
+  const stanfordHash1 = computeContentHash(
+    { seq: 1, prevHash: null, issuerId: stanfordIssuer.id, credentialId: credStanford.id, eventType: "issued", createdBy: stanfordStaffUser.id },
+    stanfordData1
+  );
   await prisma.credentialEvent.create({
     data: {
       issuerId: stanfordIssuer.id,
@@ -583,6 +630,8 @@ async function main() {
       eventType: "issued",
       canonicalData: stanfordData1,
       contentHash: stanfordHash1,
+      seq: 1,
+      hashVersion: 2,
       prevHash: null,
       createdAt: new Date("2026-02-05T09:30:00Z"),
       createdBy: stanfordStaffUser.id,
@@ -618,16 +667,16 @@ async function main() {
   console.log("Platform Accounts Created:");
   console.log("  1. Platform Admin:      admin@provenance.test          (Password: AdminPass123!)");
   console.log("  2. Acme Staff:          issuer@provenance.test         (Password: IssuerPass123!)");
-  console.log("  3. Stanford Staff:      registrar@stanford.edu         (Password: StanfordStaff123!)");
+  console.log("  3. Westmere Staff:      registrar@westmere.edu         (Password: WestmereStaff123!)");
   console.log("  4. Apex Staff (Pending):dean@apex.edu                  (Password: ApexStaff123!)");
   console.log("  5. Candidate (Alex):    candidate@provenance.test      (Password: CandidatePass123!)");
   console.log("  6. Candidate (Clara):   clara.oswald@example.com       (Password: CandidatePass123!)");
   console.log("  7. Candidate (Devon):   devon.miles@example.com        (Password: CandidatePass123!)");
   console.log("--------------------------------------------------------------------------------");
   console.log("Realistic Data Spread:");
-  console.log("  - Issuers:     2 Approved (Acme, Stanford), 1 Pending (Apex)");
+  console.log("  - Issuers:     2 Approved (Acme, Westmere), 1 Pending (Apex)");
   console.log("  - Credentials: Spread across verified, revoked, unverified, pending, rejected");
-  console.log("  - Hash Chains: Acme (3 mathematically linked blocks), Stanford (1 block)");
+  console.log("  - Hash Chains: Acme (3 mathematically linked blocks), Westmere (1 block)");
   console.log("  - Queue:       1 pending verification request in Acme's queue with document & signals");
   console.log("================================================================================\n");
 }

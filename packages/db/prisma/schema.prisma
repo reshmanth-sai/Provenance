@@ -140,6 +140,7 @@ model VerificationRequest {
   resolvedAt   DateTime?
   resolvedBy   String?
   resolver     User?      @relation("RequestResolver", fields: [resolvedBy], references: [id], onDelete: SetNull)
+  rejectionReason String?
 }
 
 model CredentialEvent {
@@ -150,12 +151,17 @@ model CredentialEvent {
   issuer        Issuer     @relation(fields: [issuerId], references: [id], onDelete: Cascade)
   eventType     String     // issued | verified | rejected | revoked
   canonicalData Json
+  // v1: SHA-256(canonicalData) only. v2: SHA-256 over version, seq, prevHash and canonicalData,
+  // so editing any entry breaks every later link.
   contentHash   String
   prevHash      String?
+  seq           Int        // position in this issuer's chain, starting at 1
+  hashVersion   Int        @default(1)
   createdAt     DateTime   @default(now())
   createdBy     String
   creator       User       @relation(fields: [createdBy], references: [id], onDelete: Cascade)
 
+  @@unique([issuerId, seq])
   @@index([issuerId, createdAt])
 }
 

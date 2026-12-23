@@ -204,7 +204,7 @@ export default function DirectIssuePage() {
               type="text"
               value={certificateNumber}
               onChange={(e) => setCertificateNumber(e.target.value)}
-              placeholder="e.g. STAN-2023-CS-099"
+              placeholder="e.g. NB-2025-CS-099"
               className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
             />
           </div>
@@ -220,7 +220,7 @@ export default function DirectIssuePage() {
               ) : (
                 <>
                   <ShieldCheck className="w-5 h-5" />
-                  <span>Issue & Sign to Hash Chain</span>
+                  <span>Issue and record on hash chain</span>
                 </>
               )}
             </button>

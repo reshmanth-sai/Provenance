@@ -41,6 +41,17 @@ app.use(
   })
 );
 
+// The refresh cookie is SameSite=None in production, so these two cookie-only endpoints
+// must refuse cross-site browser requests themselves (CORS alone does not stop the POST).
+app.use(["/auth/refresh", "/auth/logout"], (req: Request, res: Response, next) => {
+  const origin = req.headers.origin;
+  if (origin && !allowedOrigins.includes(origin)) {
+    res.status(403).json({ error: "Cross-site request refused" });
+    return;
+  }
+  next();
+});
+
 app.use(cookieParser());
 app.use(express.json());
 

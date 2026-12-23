@@ -20,8 +20,8 @@ if [[ -z "$DATABASE_URL" ]]; then
   exit 1
 fi
 
-# Prisma appends query params (e.g. ?schema=public) that pg_dump rejects as invalid URI parameters.
-DATABASE_URL="${DATABASE_URL%%\?*}"
+# pg_dump rejects Prisma's ?schema= param; drop only that, keeping sslmode/channel_binding (Neon needs TLS).
+DATABASE_URL="$(printf '%s' "$DATABASE_URL" | sed -E 's/([?&])schema=[^&]*&?/\1/; s/[?&]$//')"
 
 PG_DUMP="$(command -v pg_dump || true)"
 if [[ -z "$PG_DUMP" ]]; then

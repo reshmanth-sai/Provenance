@@ -6,7 +6,6 @@ import HeroTerminal from "../components/landing/HeroTerminal";
 import KineticRibbon from "../components/landing/KineticRibbon";
 import ExplodedCredential from "../components/landing/ExplodedCredential";
 import TamperEngine from "../components/landing/TamperEngine";
-import ProtocolInspector from "../components/landing/ProtocolInspector";
 import TelemetryGrid from "../components/landing/TelemetryGrid";
 import CtaPortal from "../components/landing/CtaPortal";
 
@@ -28,8 +27,6 @@ export default function HomePage() {
       {/* 4. Live Interactive Tamper Engine & Chain Stress Test */}
       <TamperEngine />
 
-      {/* 5. Protocol Specification Inspector & cURL Terminal */}
-      <ProtocolInspector />
 
       {/* 6. Brutalist Telemetry & Metric Assurances */}
       <TelemetryGrid />

@@ -16,10 +16,7 @@ export interface SecurityEventOptions {
 
 export function extractClientIp(req?: Request): string {
   if (!req) return "unknown";
-  const forwarded = req.headers["x-forwarded-for"];
-  if (typeof forwarded === "string") {
-    return forwarded.split(",")[0].trim();
-  }
+  // req.ip honours app.set("trust proxy", 1); the first X-Forwarded-For entry is client-controlled.
   return req.ip || req.socket?.remoteAddress || "unknown";
 }
 

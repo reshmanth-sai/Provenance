@@ -64,6 +64,7 @@ export default function CandidateUploadPage() {
   const [error, setError] = useState<string | null>(null);
   const [requestingVerification, setRequestingVerification] = useState(false);
   const [verificationRequested, setVerificationRequested] = useState(false);
+  const [requestNote, setRequestNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isLoading && !user) {
@@ -122,15 +123,24 @@ export default function CandidateUploadPage() {
   const handleRequestVerification = async () => {
     if (!uploadResult) return;
     setRequestingVerification(true);
+    setRequestNote(null);
     try {
       const res = await apiFetch(`/documents/${uploadResult.document.id}/request-verification`, {
         method: "POST",
       });
-      if (res.ok) {
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setRequestNote(json.error || "The request could not be sent. Please try again.");
+      } else if (json.institutionInvite) {
+        // The API does not email anyone yet; say so instead of claiming an invitation was sent.
+        setRequestNote(
+          `${claimedIssuerName.trim() || "This institution"} is not on Provenance yet, so no one has been contacted. Your request is saved and will be sent when they join.`
+        );
+      } else {
         setVerificationRequested(true);
       }
     } catch (err) {
-      console.error("Error requesting verification:", err);
+      setRequestNote(err instanceof Error ? err.message : "Network error");
     } finally {
       setRequestingVerification(false);
     }
@@ -409,8 +419,11 @@ export default function CandidateUploadPage() {
             <div className="space-y-0.5 text-center sm:text-left">
               <h4 className="text-sm font-bold text-primary">Request Formal Institutional Attestation</h4>
               <p className="text-xs text-gray-500">
-                Request institutional attestation for this credential. If {claimedIssuerName.trim() || "the named institution"} is registered on Provenance, they will review your submission and record an immutable entry on their hash chain. For unregistered institutions, an invitation is sent to join the platform.
+                Request institutional attestation for this credential. If {claimedIssuerName.trim() || "the named institution"} is registered on Provenance, they will review your submission and record an immutable entry on their hash chain. If they are not on Provenance yet, your request is saved until they join.
               </p>
+              {requestNote && (
+                <p role="status" className="text-xs text-amber-700 pt-1">{requestNote}</p>
+              )}
             </div>
 
             {verificationRequested ? (

@@ -19,7 +19,6 @@ import {
   Calendar,
   Layers,
 } from "lucide-react";
-import { API_BASE } from "../../../../lib/config";
 
 interface VerificationRequestDetail {
   id: string;
@@ -64,12 +63,16 @@ export default function VerificationDetailView() {
   const params = useParams();
   const requestId = params.id as string;
   const router = useRouter();
-  const { user, isLoading, apiFetch, accessToken } = useAuth();
+  const { user, isLoading, apiFetch } = useAuth();
 
   const [request, setRequest] = useState<VerificationRequestDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [submittingAction, setSubmittingAction] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // The file is fetched with the Authorization header and shown from a blob: URL,
+  // so the access token never appears in a URL, log or browser history.
+  const [documentUrl, setDocumentUrl] = useState<string | null>(null);
+  const [documentError, setDocumentError] = useState(false);
 
   const loadDetail = useCallback(async () => {
     try {
@@ -95,6 +98,33 @@ export default function VerificationDetailView() {
       loadDetail();
     }
   }, [user, isLoading, router, loadDetail]);
+
+  const hasDocument = Boolean(request?.credential.document);
+  useEffect(() => {
+    if (!hasDocument) return;
+    let objectUrl: string | null = null;
+    let cancelled = false;
+    apiFetch(`/issuer/verification-requests/${requestId}/document`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const raw = await res.blob();
+        // Only render types the upload validator accepts; anything else (e.g. text/html) could run script in our origin.
+        const type = raw.type.split(";")[0].trim();
+        if (!["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(type)) {
+          throw new Error(`Unexpected document type ${type || "unknown"}`);
+        }
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(new Blob([raw], { type }));
+        setDocumentUrl(objectUrl);
+      })
+      .catch(() => !cancelled && setDocumentError(true));
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+    // apiFetch is recreated when the token refreshes; the document only needs loading once per request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasDocument, requestId]);
 
   const handleApprove = async () => {
     if (!confirm("Are you sure you want to formally approve this credential and append an immutable event to your institution's hash chain?")) {
@@ -174,9 +204,6 @@ export default function VerificationDetailView() {
   const { credential, candidate, status } = request;
   const analyses = credential.document?.analyses || [];
   const hasWarnings = analyses.some((a) => a.severity === "review_recommended");
-  const documentUrl = accessToken
-    ? `${API_BASE}/issuer/verification-requests/${requestId}/document?token=${encodeURIComponent(accessToken)}`
-    : `${API_BASE}/issuer/verification-requests/${requestId}/document`;
 
   return (
     <div className="space-y-6 py-4">
@@ -229,8 +256,10 @@ export default function VerificationDetailView() {
             </div>
 
             <a
-              href={documentUrl}
+              href={documentUrl ?? undefined}
+              aria-disabled={!documentUrl}
               target="_blank"
+              rel="noopener"
               download
               className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline"
             >
@@ -240,11 +269,17 @@ export default function VerificationDetailView() {
           </div>
 
           <div className="flex-1 min-h-[500px] bg-gray-100 rounded-xl overflow-hidden border border-gray-200 relative flex items-center justify-center">
-            <iframe
-              src={documentUrl}
-              title="Candidate Uploaded Document"
-              className="w-full h-full min-h-[500px] border-none rounded-xl"
-            />
+            {documentUrl ? (
+              <iframe
+                src={documentUrl}
+                title="Candidate Uploaded Document"
+                className="w-full h-full min-h-[500px] border-none rounded-xl"
+              />
+            ) : (
+              <p className="text-xs text-gray-500" role="status">
+                {documentError ? "The document could not be loaded." : "Loading document…"}
+              </p>
+            )}
           </div>
         </div>
 
@@ -403,7 +438,7 @@ export default function VerificationDetailView() {
                 <span>Verification Recorded to Cryptographic Ledger</span>
               </div>
               <p className="text-emerald-700">
-                This credential is now cryptographically attested. Anyone can verify its mathematical integrity on the public verifier page.
+                This credential is now marked verified and recorded in your institution's hash chain. Anyone can check it on the public verify page.
               </p>
               <Link
                 href={`/verify/${credential.id}`}

@@ -78,46 +78,6 @@ export function authenticateToken(req: Request, res: Response, next: NextFunctio
   }
 }
 
-/**
- * Dedicated authentication middleware scoped exclusively to document streaming routes
- * (e.g. iframe embedded document views) where headers cannot be attached by browser <iframe> tags.
- */
-export function authenticateStreamToken(req: Request, res: Response, next: NextFunction): void {
-  let token: string | undefined;
-
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    token = authHeader.split(" ")[1];
-  } else if (typeof req.query.token === "string" && req.query.token) {
-    token = req.query.token;
-  }
-
-  if (!token) {
-    res.status(401).json({ error: "Authentication token required" });
-    return;
-  }
-
-  try {
-    const payload = jwt.verify(token, JWT_SECRET) as JwtTokenPayload;
-    req.user = {
-      id: payload.userId,
-      email: payload.email,
-      role: payload.role,
-    };
-    next();
-  } catch (_error) {
-    recordSecurityEvent({
-      req,
-      action: "jwt_verification_failed",
-      severity: "warning",
-      targetType: "stream_token",
-      metadata: { reason: _error instanceof Error ? _error.message : "invalid_token" },
-    });
-    res.status(401).json({ error: "Invalid or expired access token" });
-    return;
-  }
-}
-
 export function requireRole(...allowedRoles: string[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.user) {

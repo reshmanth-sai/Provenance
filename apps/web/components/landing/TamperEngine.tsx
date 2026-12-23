@@ -23,7 +23,7 @@ export default function TamperEngine() {
           <div className="space-y-3 max-w-2xl">
             <span className="text-[11px] font-mono uppercase tracking-widest text-amber-600 dark:text-amber-400 font-semibold flex items-center gap-2">
               <ShieldAlert className="w-3.5 h-3.5" />
-              <span>LIVE CONSENSUS STRESS TEST</span>
+              <span>INTERACTIVE TAMPER DEMO</span>
             </span>
             <h2 className="text-3xl sm:text-5xl font-display font-extrabold text-slate-900 dark:text-white tracking-tight">
               Break the Chain.
@@ -48,7 +48,7 @@ export default function TamperEngine() {
               {isTampered ? (
                 <>
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Restore Consensus</span>
+                  <span>Restore Chain</span>
                 </>
               ) : (
                 <>
@@ -63,9 +63,9 @@ export default function TamperEngine() {
         {/* The 3-Block Interactive Append-Only Chain */}
         <div className="space-y-6">
           <div className="flex items-center justify-between text-xs font-mono text-slate-600 dark:text-slate-400">
-            <span>PER-ISSUER APPEND-ONLY HASH CHAIN (MIT DEPT OF EECS)</span>
+            <span>PER-ISSUER APPEND-ONLY HASH CHAIN (DEMO INSTITUTION)</span>
             <span className={isTampered ? "text-rose-600 dark:text-rose-400 font-bold" : "text-emerald-600 dark:text-phosphor font-bold"}>
-              {isTampered ? "🚨 CHAIN CONSENSUS FAILED" : "✓ CONSENSUS VALIDATED"}
+              {isTampered ? "✕ CHAIN BROKEN" : "✓ CHAIN INTACT"}
             </span>
           </div>
 
@@ -140,7 +140,7 @@ export default function TamperEngine() {
 
               <div className="space-y-1 text-xs">
                 <p className="text-slate-500 dark:text-slate-400 font-mono text-[11px]">Record: Ph.D. Candidacy</p>
-                <p className="text-slate-900 dark:text-white font-medium">Dissertation: High-Velocity ZK Proofs</p>
+                <p className="text-slate-900 dark:text-white font-medium">Dissertation: Distributed Systems Fault Tolerance</p>
               </div>
 
               <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-white/10 font-mono text-[11px]">
@@ -217,12 +217,12 @@ export default function TamperEngine() {
               <p className="font-bold">
                 {isTampered
                   ? "CRITICAL INTEGRITY FAILURE: Bit-Flip Detected at Block #412"
-                  : "LEDGER HEALTH: 100% Cryptographic Consensus"}
+                  : "LEDGER HEALTH: every hash link checks out"}
               </p>
               <p className={`text-[11px] ${isTampered ? "text-rose-700 dark:text-rose-300" : "text-slate-600 dark:text-slate-400"}`}>
                 {isTampered
-                  ? "Calculated digest for Block #412 does not match the parent pointer stored in Block #413. Database rejected verification request. All subsequent certificates are invalid until ledger restored."
-                  : "All child blocks hold mathematical signatures validating their parent's SHA-256 digest. Strict row-level advisory locks prevent concurrent ledger divergence."}
+                  ? "Calculated digest for Block #412 does not match the parent pointer stored in Block #413. The chain check flags this entry as modified and every later entry as depending on it."
+                  : "Each block stores its parent's SHA-256 digest, so editing any earlier block breaks every link after it. Writes are serialized per institution."}
               </p>
             </div>
           </div>

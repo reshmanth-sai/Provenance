@@ -76,6 +76,12 @@ router.post(
         return;
       }
 
+      const parsedIssueDate = issueDate ? new Date(issueDate) : null;
+      if (parsedIssueDate && Number.isNaN(parsedIssueDate.getTime())) {
+        res.status(400).json({ error: "issueDate is not a valid date" });
+        return;
+      }
+
       // Stage 1: File Validation (magic bytes check)
       // IF THIS CHECK FAILS, REJECT WITH 400 AND CREATE ZERO DATABASE ROWS.
       let validatedFile;
@@ -111,8 +117,6 @@ router.post(
       });
 
       const issuerId = matchedIssuer ? matchedIssuer.id : null;
-      const parsedIssueDate = issueDate ? new Date(issueDate) : null;
-
       // Create Document and Credential rows in database
       const document = await prisma.document.create({
         data: {
@@ -282,10 +286,12 @@ router.post("/:id/request-verification", async (req: Request, res: Response): Pr
       return;
     }
 
-    // Reject duplicate verification requests
-    if (credential.status === "pending" || credential.status === "verified") {
-      res.status(400).json({
-        error: `Verification request already ${credential.status}. Duplicate requests are not permitted.`,
+    // Only unverified or previously rejected credentials can be (re)submitted. A revoked
+    // credential must never be pushed back into the queue.
+    const REQUESTABLE = ["unverified", "rejected"];
+    if (!REQUESTABLE.includes(credential.status)) {
+      res.status(409).json({
+        error: `A credential with status '${credential.status}' cannot be submitted for verification.`,
       });
       return;
     }
@@ -297,25 +303,27 @@ router.post("/:id/request-verification", async (req: Request, res: Response): Pr
       });
 
       if (issuer && issuer.status === "approved") {
-        const verificationRequest = await prisma.verificationRequest.create({
-          data: {
-            credentialId: credential.id,
-            candidateId,
-            issuerId: credential.issuerId,
-            status: "pending",
-          },
+        const issuerId = credential.issuerId;
+        // Conditional update inside the transaction: two concurrent clicks create one request.
+        const result = await prisma.$transaction(async (tx) => {
+          const claimed = await tx.credential.updateMany({
+            where: { id: credential.id, candidateId, status: { in: REQUESTABLE } },
+            data: { status: "pending" },
+          });
+          if (claimed.count === 0) return null;
+          const verificationRequest = await tx.verificationRequest.create({
+            data: { credentialId: credential.id, candidateId, issuerId, status: "pending" },
+          });
+          const updatedCredential = await tx.credential.findUniqueOrThrow({ where: { id: credential.id } });
+          return { verificationRequest, credential: updatedCredential };
         });
 
-        const updatedCredential = await prisma.credential.update({
-          where: { id: credential.id },
-          data: { status: "pending" },
-        });
+        if (!result) {
+          res.status(409).json({ error: "A verification request for this credential is already in progress." });
+          return;
+        }
 
-        res.status(200).json({
-          message: "Verification request submitted to issuer",
-          verificationRequest,
-          credential: updatedCredential,
-        });
+        res.status(200).json({ message: "Verification request submitted to issuer", ...result });
         return;
       }
     }
@@ -331,13 +339,18 @@ router.post("/:id/request-verification", async (req: Request, res: Response): Pr
       return;
     }
 
-    const invite = await prisma.institutionInvite.create({
-      data: {
-        invitedBy: candidateId,
-        institutionName,
-        status: "sent",
-      },
-    });
+    // Repeated clicks reuse the open invite instead of piling up duplicates.
+    const invite =
+      (await prisma.institutionInvite.findFirst({
+        where: { invitedBy: candidateId, status: "sent", institutionName: { equals: institutionName, mode: "insensitive" } },
+      })) ??
+      (await prisma.institutionInvite.create({
+        data: {
+          invitedBy: candidateId,
+          institutionName,
+          status: "sent",
+        },
+      }));
 
     // Ensure status is explicitly preserved as 'unverified'
     const currentCredential = await prisma.credential.findUnique({

@@ -1,7 +1,10 @@
-import { execSync } from "child_process";
+import { execSync, execFile } from "child_process";
+import { promisify } from "util";
 import fs from "fs";
 import path from "path";
 import os from "os";
+
+const execFileAsync = promisify(execFile);
 
 export function checkRasterizerAvailability(): { available: boolean; engine: "pdftoppm" | "sips" | "none" } {
   try {
@@ -45,7 +48,8 @@ export async function rasterizePdfFirstPage(pdfInput: Buffer | string): Promise<
   try {
     // 1. Try pdftoppm (preferred, Linux/macOS standard)
     try {
-      execSync(`pdftoppm -png -r 150 -f 1 -l 1 "${tempPdfPath}" "${ppmPrefix}" 2>/dev/null`, {
+      // execFile: no shell, and the event loop keeps serving other requests while it renders.
+      await execFileAsync("pdftoppm", ["-png", "-r", "150", "-f", "1", "-l", "1", tempPdfPath, ppmPrefix], {
         timeout: 10000,
       });
 
@@ -63,7 +67,7 @@ export async function rasterizePdfFirstPage(pdfInput: Buffer | string): Promise<
 
     // 2. Try macOS sips fallback
     try {
-      execSync(`sips -s format png "${tempPdfPath}" --out "${sipsOutPng}" 2>/dev/null`, {
+      await execFileAsync("sips", ["-s", "format", "png", tempPdfPath, "--out", sipsOutPng], {
         timeout: 10000,
       });
       if (fs.existsSync(sipsOutPng)) {

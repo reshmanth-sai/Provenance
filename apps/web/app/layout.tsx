@@ -26,19 +26,18 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://provenance-web-two.vercel.app"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
   title: {
     default: "Provenance | Cryptographic Credential Protocol",
     template: "%s | Provenance",
   },
   description:
-    "Mathematical certainty for institutional credentials. Tamper-evident, per-issuer append-only hash chains and zero-leakage verification.",
+    "Credentials confirmed by the institution that issued them. Institution-confirmed credentials with per-issuer, append-only hash chains.",
   keywords: [
     "credential verification",
     "tamper-evident",
     "cryptographic proofs",
     "hash chain",
-    "merkle tree",
     "academic ledger",
   ],
   authors: [{ name: "Provenance Trust Network" }],
@@ -48,13 +47,13 @@ export const metadata: Metadata = {
     siteName: "Provenance",
     title: "Provenance | Cryptographic Credential Protocol",
     description:
-      "Mathematical certainty for institutional credentials. Tamper-evident, per-issuer append-only hash chains.",
+      "Credentials confirmed by the institution that issued them. Tamper-evident, per-issuer append-only hash chains.",
   },
   twitter: {
     card: "summary_large_image",
     title: "Provenance | Cryptographic Credential Protocol",
     description:
-      "Mathematical certainty for institutional credentials. Tamper-evident, per-issuer append-only hash chains.",
+      "Credentials confirmed by the institution that issued them. Tamper-evident, per-issuer append-only hash chains.",
   },
   robots: {
     index: true,

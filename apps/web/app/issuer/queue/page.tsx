@@ -97,7 +97,7 @@ export default function VerificationQueuePage() {
             <span>Verification Request Queue</span>
           </h1>
           <p className="text-xs text-gray-500">
-            Review self-uploaded credentials and commit cryptographic attestations to your institution&apos;s hash chain.
+            Review self-uploaded credentials and record your decisions on your institution&apos;s hash chain.
           </p>
         </div>
 

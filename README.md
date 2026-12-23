@@ -1,15 +1,14 @@
 # Provenance
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Next.js](https://img.shields.io/badge/Frontend-Next.js%2014-black?logo=next.js)](https://provenance-web-two.vercel.app)
+[![Next.js](https://img.shields.io/badge/Frontend-Next.js%2014-black?logo=next.js)](apps/web)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.5-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![Backend](https://img.shields.io/badge/API-Express%20%7C%20Node.js-green?logo=node.js)](apps/api)
 [![Database](https://img.shields.io/badge/Database-PostgreSQL%20%7C%20Prisma-indigo?logo=postgresql)](packages/db)
-[![Vercel](https://img.shields.io/badge/Live%20Demo-Vercel-success?logo=vercel)](https://provenance-web-two.vercel.app)
 
-> **Live Production Demo**: [https://provenance-web-two.vercel.app](https://provenance-web-two.vercel.app)
+> **Live demo:** offline while the platform is rebuilt. See [docs/ARCHITECTURE-PLAN.md](docs/ARCHITECTURE-PLAN.md) for the plan.
 
-Provenance is a tamper-evident, cryptographic credential verification platform featuring candidate, institutional issuer, recruiter, and administrator roles with automated multi-engine document forensics and per-issuer cryptographic hash chains.
+Provenance is a credential verification platform with candidate, institution and administrator roles, automated document checks for reviewers, and a SHA-256 hash chain per institution.
 
 ---
 

@@ -1,18 +1,53 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { useAuth } from "../context/AuthContext";
 import ThemeToggle from "./ThemeToggle";
-import { Shield, Search, LogOut, User as UserIcon, PlusCircle, LayoutDashboard } from "lucide-react";
+import {
+  Shield, Search, LogOut, User as UserIcon, PlusCircle, LayoutDashboard, Menu, X,
+  Inbox, FilePlus2, Users, Link2, Building2, ScrollText, type LucideIcon,
+} from "lucide-react";
+
+type NavLink = { href: string; label: string; Icon: LucideIcon };
+
+const ROLE_LINKS: Record<string, NavLink[]> = {
+  candidate: [
+    { href: "/dashboard", label: "Dashboard", Icon: LayoutDashboard },
+    { href: "/dashboard/upload", label: "Upload", Icon: PlusCircle },
+    { href: "/dashboard/profile", label: "Profile", Icon: UserIcon },
+  ],
+  issuer_staff: [
+    { href: "/issuer/queue", label: "Queue", Icon: Inbox },
+    { href: "/issuer/issue", label: "Issue", Icon: FilePlus2 },
+    { href: "/issuer/credentials", label: "Roster", Icon: Users },
+    { href: "/issuer/chain", label: "Chain", Icon: Link2 },
+  ],
+  platform_admin: [
+    { href: "/admin", label: "Overview", Icon: LayoutDashboard },
+    { href: "/admin/institutions", label: "Institutions", Icon: Building2 },
+    { href: "/admin/users", label: "Users", Icon: Users },
+    { href: "/admin/audit-log", label: "Audit Log", Icon: ScrollText },
+  ],
+};
 
 export default function Navbar() {
   const { user, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [searchId, setSearchId] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
   const isLanding = pathname === "/";
+  const links = user ? ROLE_LINKS[user.role] ?? [] : [];
+
+  // Close the phone menu whenever the route changes.
+  useEffect(() => setMenuOpen(false), [pathname]);
+
+  const handleLogout = () => {
+    setMenuOpen(false);
+    logout().then(() => router.push("/"));
+  };
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,7 +72,7 @@ export default function Navbar() {
           {/* Cryptographic Node Status Pill */}
           <div className="hidden lg:flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 text-[11px] font-mono text-slate-600 dark:text-slate-400">
             <span className="w-1.5 h-1.5 rounded-full bg-phosphor animate-pulse" />
-            <span>MAINNET // SHA-256</span>
+            <span>SHA-256 hash chain</span>
           </div>
 
           {/* Role Badges for logged-in users */}
@@ -71,122 +106,59 @@ export default function Navbar() {
             <a href="#architecture" className="hover:text-slate-900 dark:hover:text-white transition-colors">Architecture</a>
             <a href="#deconstruction" className="hover:text-slate-900 dark:hover:text-white transition-colors">3D Deconstruction</a>
             <a href="#tamper-engine" className="hover:text-slate-900 dark:hover:text-white transition-colors">Tamper Test</a>
-            <a href="#protocol-lab" className="hover:text-slate-900 dark:hover:text-white transition-colors">Protocol Lab</a>
           </div>
         )}
 
         {/* Navigation Links, Theme Toggle & Action Gateway */}
-        <nav className="flex items-center gap-2 sm:gap-3 text-xs font-medium">
-          {/* Theme Toggle Button */}
+        <nav aria-label="Main" className="flex items-center gap-2 sm:gap-3 text-xs font-medium">
           <ThemeToggle />
 
           {user ? (
             <>
-              {user.role === "candidate" && (
-                <>
+              <div className="hidden lg:flex items-center gap-1">
+                {links.map(({ href, label, Icon }) => (
                   <Link
-                    href="/dashboard"
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
+                    key={href}
+                    href={href}
+                    aria-current={pathname === href ? "page" : undefined}
+                    className="flex items-center gap-1.5 px-3 py-2 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors aria-[current=page]:text-slate-900 dark:aria-[current=page]:text-white"
                   >
-                    <LayoutDashboard className="w-3.5 h-3.5 text-slate-400" />
-                    <span className="hidden sm:inline">Dashboard</span>
+                    <Icon className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                    <span>{label}</span>
                   </Link>
-                  <Link
-                    href="/dashboard/upload"
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5 text-slate-400" />
-                    <span className="hidden sm:inline">Upload</span>
-                  </Link>
-                  <Link
-                    href="/dashboard/profile"
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
-                  >
-                    <UserIcon className="w-3.5 h-3.5 text-slate-400" />
-                    <span className="hidden sm:inline">Profile</span>
-                  </Link>
-                </>
-              )}
+                ))}
+                <button
+                  onClick={handleLogout}
+                  className="flex items-center gap-1.5 px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Logout</span>
+                </button>
+              </div>
 
-              {/* Issuer Staff Navigation */}
-              {user.role === "issuer_staff" && (
-                <>
-                  <Link
-                    href="/issuer/queue"
-                    className="px-2.5 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
-                  >
-                    Queue
-                  </Link>
-                  <Link
-                    href="/issuer/issue"
-                    className="px-2.5 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
-                  >
-                    Issue
-                  </Link>
-                  <Link
-                    href="/issuer/credentials"
-                    className="px-2.5 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
-                  >
-                    Roster
-                  </Link>
-                  <Link
-                    href="/issuer/chain"
-                    className="px-2.5 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
-                  >
-                    Chain
-                  </Link>
-                </>
-              )}
-
-              {/* Platform Admin Navigation */}
-              {user.role === "platform_admin" && (
-                <>
-                  <Link
-                    href="/admin"
-                    className="px-2.5 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
-                  >
-                    Overview
-                  </Link>
-                  <Link
-                    href="/admin/institutions"
-                    className="px-2.5 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
-                  >
-                    Institutions
-                  </Link>
-                  <Link
-                    href="/admin/users"
-                    className="px-2.5 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
-                  >
-                    Users
-                  </Link>
-                  <Link
-                    href="/admin/audit-log"
-                    className="px-2.5 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
-                  >
-                    Audit Log
-                  </Link>
-                </>
-              )}
-
+              {/* Phone: every link and Logout live in one menu so nothing is pushed off-screen */}
               <button
-                onClick={() => logout().then(() => router.push("/"))}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-colors"
+                type="button"
+                onClick={() => setMenuOpen((o) => !o)}
+                aria-expanded={menuOpen}
+                aria-controls="mobile-menu"
+                aria-label={menuOpen ? "Close menu" : "Open menu"}
+                className="lg:hidden w-11 h-11 flex items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Logout</span>
+                {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
               </button>
             </>
           ) : (
             <>
               <Link
                 href="/login"
-                className="px-3.5 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg font-mono transition-colors"
+                className="px-3.5 py-2 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg font-mono transition-colors"
               >
                 Sign In
               </Link>
               <Link
                 href="/register"
-                className="px-4 py-1.5 bg-slate-900 text-white dark:bg-white dark:text-obsidian hover:bg-slate-800 dark:hover:bg-slate-200 font-semibold rounded-lg shadow-sm font-mono tracking-tight transition-all"
+                className="px-4 py-2 bg-slate-900 text-white dark:bg-white dark:text-obsidian hover:bg-slate-800 dark:hover:bg-slate-200 font-semibold rounded-lg shadow-sm font-mono tracking-tight transition-all"
               >
                 Register
               </Link>
@@ -194,6 +166,34 @@ export default function Navbar() {
           )}
         </nav>
       </div>
+
+      {user && menuOpen && (
+        <div id="mobile-menu" className="lg:hidden border-t border-slate-200 dark:border-white/10 bg-white dark:bg-obsidian px-4 py-3">
+          <ul className="flex flex-col gap-1 text-sm font-medium">
+            {links.map(({ href, label, Icon }) => (
+              <li key={href}>
+                <Link
+                  href={href}
+                  aria-current={pathname === href ? "page" : undefined}
+                  className="flex items-center gap-3 min-h-11 px-3 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 aria-[current=page]:bg-slate-100 dark:aria-[current=page]:bg-white/5"
+                >
+                  <Icon className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                  {label}
+                </Link>
+              </li>
+            ))}
+            <li className="mt-1 pt-1 border-t border-slate-200 dark:border-white/10">
+              <button
+                onClick={handleLogout}
+                className="w-full flex items-center gap-3 min-h-11 px-3 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+              >
+                <LogOut className="w-4 h-4" aria-hidden="true" />
+                Logout
+              </button>
+            </li>
+          </ul>
+        </div>
+      )}
     </header>
   );
 }

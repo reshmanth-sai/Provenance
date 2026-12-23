@@ -16,18 +16,18 @@ export default function Footer() {
               <span className="font-display font-bold text-slate-900 dark:text-white text-base tracking-tight">Provenance</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 max-w-sm leading-relaxed">
-              Cryptographic credential verification protocol. Deterministic 6-stage document analysis, 
-              per-issuer append-only hash chains, and zero-leakage public mathematical proofs.
+              Credential verification platform. Automated document checks for reviewers, and
+              per-institution SHA-256 hash chains for issued and verified credentials.
             </p>
             <div className="flex items-center gap-3 text-[11px] font-mono text-slate-500">
               <span className="flex items-center gap-1">
                 <Cpu className="w-3 h-3 text-emerald-600 dark:text-phosphor" />
-                <span>ECDSA-P256</span>
+                <span>SHA-256</span>
               </span>
               <span>•</span>
-              <span>SHA-256 LEDGER</span>
+              <span>HASH CHAIN</span>
               <span>•</span>
-              <span className="text-emerald-600 dark:text-phosphor font-semibold">ZERO VENDOR TRUST</span>
+              <span className="text-emerald-600 dark:text-phosphor font-semibold">INSTITUTION-CONFIRMED</span>
             </div>
           </div>
 
@@ -50,12 +50,6 @@ export default function Footer() {
               <li>
                 <a href="#tamper-engine" className="hover:text-slate-900 dark:hover:text-white transition-colors flex items-center gap-1">
                   <span>Tamper Engine</span>
-                  <ArrowUpRight className="w-3 h-3 opacity-60" />
-                </a>
-              </li>
-              <li>
-                <a href="#protocol-lab" className="hover:text-slate-900 dark:hover:text-white transition-colors flex items-center gap-1">
-                  <span>Specification Lab</span>
                   <ArrowUpRight className="w-3 h-3 opacity-60" />
                 </a>
               </li>
@@ -92,10 +86,8 @@ export default function Footer() {
 
         {/* Bottom Bar */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-slate-500">
-          <p>© {new Date().getFullYear()} Provenance Protocol Foundation. Immutable & Open-Source.</p>
+          <p>© {new Date().getFullYear()} Provenance. Open source (MIT licence).</p>
           <div className="flex items-center gap-4 text-[11px]">
-            <span>NODE_LATENCY: 0.8ms</span>
-            <span>CONSENSUS: SOLID</span>
           </div>
         </div>
       </div>

@@ -98,7 +98,7 @@ export default function AdminDashboardPage() {
               </h1>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>ACTIVE DEFENSE // NODE_SYNCED</span>
+                <span>SECURITY EVENTS</span>
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -354,9 +354,9 @@ export default function AdminDashboardPage() {
               <div className="flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-slate-100/60 dark:hover:bg-white/[0.03] transition-colors">
                 <div className="flex items-center gap-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-phosphor shadow-[0_0_8px_rgba(52,211,153,0.4)]" />
-                  <span className="text-xs text-slate-600 dark:text-slate-300">Active Defense</span>
+                  <span className="text-xs text-slate-600 dark:text-slate-300">Rate limiting</span>
                 </div>
-                <span className="font-mono text-[11px] font-bold text-emerald-600 dark:text-phosphor">ENFORCING</span>
+                <span className="font-mono text-[11px] font-bold text-emerald-600 dark:text-phosphor">ON</span>
               </div>
             </div>
           </div>

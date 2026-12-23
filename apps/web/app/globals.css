@@ -269,6 +269,35 @@ html.dark .border-blue-300 {
   border-color: rgba(59, 130, 246, 0.28) !important;
 }
 
+/* Dark-mode coverage for the classes the rules above missed: opacity variants
+   (bg-amber-50/50 etc.), the red and sky families. Without these, pale light-mode
+   cards rendered behind near-white dark-mode text. Phase 2 replaces all of this
+   with semantic tokens. */
+html.dark .bg-rose-50\/50, html.dark .bg-rose-50\/90,
+html.dark .bg-red-50, html.dark .bg-red-100 {
+  background-color: rgba(244, 63, 94, 0.14) !important;
+  color: #FDA4AF !important;
+}
+html.dark .bg-amber-50\/50 {
+  background-color: rgba(245, 158, 11, 0.12) !important;
+}
+html.dark .bg-emerald-50\/40, html.dark .bg-emerald-50\/70,
+html.dark .hover\:bg-emerald-50\/50:hover {
+  background-color: rgba(16, 185, 129, 0.12) !important;
+}
+html.dark .bg-blue-50\/50, html.dark .bg-blue-50\/70,
+html.dark .bg-sky-50 {
+  background-color: rgba(59, 130, 246, 0.12) !important;
+}
+html.dark .text-red-700, html.dark .text-red-800 { color: #FDA4AF !important; }
+html.dark .text-sky-700 { color: #7DD3FC !important; }
+html.dark .border-red-100, html.dark .border-red-200 {
+  border-color: rgba(244, 63, 94, 0.28) !important;
+}
+html.dark .border-emerald-200\/60, html.dark .border-emerald-200\/80 {
+  border-color: rgba(16, 185, 129, 0.28) !important;
+}
+
 /* QR Code Display Protection: preserve crisp light contrast for phone scanners */
 .qr-container {
   background-color: #FFFFFF !important;

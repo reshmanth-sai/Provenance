@@ -2,115 +2,21 @@ import fs from "fs";
 import crypto from "crypto";
 import { Router, Request, Response } from "express";
 import { prisma, hashPassword } from "@provenance/db";
-import {
-  authenticateToken,
-  authenticateStreamToken,
-  requireRole,
-  requireApprovedIssuer,
-} from "../middleware/auth.js";
-import { appendChainEvent, verifyChain } from "../services/hash-chain.js";
+import { authenticateToken, requireRole, requireApprovedIssuer } from "../middleware/auth.js";
+import { appendChainEvent, verifyChain, verifyEvents } from "../services/hash-chain.js";
 import { getDocumentFilePath } from "../services/file-storage.js";
 
 const router = Router();
 
 /**
- * POST /issuer/register (Public endpoint)
- * Registers a new institution and creates its initial staff user account.
- * Enforces email domain matching against claimed institution domain.
- */
-router.post("/register", async (req: Request, res: Response): Promise<void> => {
-  const { institutionName, domain, contactEmail, password } = req.body;
-
-  if (!institutionName || !domain || !contactEmail || !password) {
-    res.status(400).json({ error: "Missing required fields: institutionName, domain, contactEmail, password" });
-    return;
-  }
-
-  const cleanDomain = domain.toLowerCase().trim();
-  const cleanEmail = contactEmail.toLowerCase().trim();
-
-  // Validate that contactEmail's domain strictly matches the claimed domain field
-  const emailDomain = cleanEmail.split("@")[1];
-  if (!emailDomain || emailDomain !== cleanDomain) {
-    res.status(400).json({
-      error: `Contact email domain (${emailDomain || "invalid"}) must match claimed institution domain (${cleanDomain})`,
-    });
-    return;
-  }
-
-  try {
-    // Check if email or domain is already taken
-    const existingUser = await prisma.user.findUnique({
-      where: { email: cleanEmail },
-    });
-    if (existingUser) {
-      res.status(409).json({ error: "An account with this email address already exists" });
-      return;
-    }
-
-    const existingIssuer = await prisma.issuer.findUnique({
-      where: { domain: cleanDomain },
-    });
-    if (existingIssuer) {
-      res.status(409).json({ error: "An institution with this domain has already registered" });
-      return;
-    }
-
-    const passwordHash = await hashPassword(password);
-
-    // Create User, Issuer, and linking IssuerUser atomically
-    const result = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          email: cleanEmail,
-          passwordHash,
-          role: "issuer_staff",
-        },
-      });
-
-      const issuer = await tx.issuer.create({
-        data: {
-          name: institutionName.trim(),
-          domain: cleanDomain,
-          status: "pending",
-        },
-      });
-
-      const issuerUser = await tx.issuerUser.create({
-        data: {
-          issuerId: issuer.id,
-          userId: user.id,
-          role: "admin",
-        },
-      });
-
-      return { user, issuer, issuerUser };
-    });
-
-    res.status(201).json({
-      message: "Institution registration submitted and is pending platform administrator approval",
-      issuer: {
-        id: result.issuer.id,
-        name: result.issuer.name,
-        domain: result.issuer.domain,
-        status: result.issuer.status,
-      },
-    });
-  } catch (error) {
-    console.error("Error registering issuer:", error);
-    res.status(500).json({ error: "Internal server error during institution registration" });
-  }
-});
-
-/**
  * GET /issuer/verification-requests/:id/document
  * Streams the candidate's uploaded file with the correct Content-Type for inline browser rendering.
- * Gated by authenticateStreamToken to allow iframe query tokens while restricting all other endpoints to Bearer headers.
+ * Requires the Bearer header like every other endpoint; the web app fetches it into a blob URL.
  * Strictly gated: the verification request must belong to the caller's own issuer.
  */
 router.get(
   "/verification-requests/:id/document",
-  authenticateStreamToken,
+  authenticateToken,
   requireRole("issuer_staff"),
   requireApprovedIssuer,
   async (req: Request, res: Response): Promise<void> => {
@@ -147,10 +53,10 @@ router.get(
         return;
       }
 
-      res.removeHeader("X-Frame-Options");
-      res.setHeader("Content-Security-Policy", "frame-ancestors 'self' http://localhost:3000 http://localhost:4000");
+      // Fetched with a Bearer header and shown from a blob: URL, so no token ever goes in a URL.
       res.setHeader("Content-Type", doc.originalMimeType || "application/pdf");
       res.setHeader("Content-Disposition", `inline; filename="${doc.storageKey}"`);
+      res.setHeader("Cache-Control", "private, no-store");
 
       const fileStream = fs.createReadStream(filePath);
       fileStream.pipe(res);
@@ -276,9 +182,26 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
   }
 });
 
+/** Thrown inside a transaction to roll it back and answer with an HTTP error. */
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+function sendError(res: Response, error: unknown, fallback: string): void {
+  if (error instanceof HttpError) {
+    res.status(error.status).json({ error: error.message });
+    return;
+  }
+  console.error(fallback, error);
+  res.status(500).json({ error: fallback });
+}
+
 /**
  * POST /issuer/verification-requests/:id/approve
- * Approves a verification request, appends a 'verified' chain event, and updates status
+ * In one transaction: claim the pending request, mark the credential verified, append the chain event.
+ * A double click or two reviewers at once can only ever approve once.
  */
 router.post("/verification-requests/:id/approve", async (req: Request, res: Response): Promise<void> => {
   const { id } = req.params;
@@ -286,126 +209,92 @@ router.post("/verification-requests/:id/approve", async (req: Request, res: Resp
   const actorUserId = req.user!.id;
 
   try {
-    const verificationRequest = await prisma.verificationRequest.findFirst({
-      where: { id, issuerId },
-    });
+    const result = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.verificationRequest.updateMany({
+        where: { id, issuerId, status: "pending" },
+        data: { status: "approved", resolvedAt: new Date(), resolvedBy: actorUserId },
+      });
+      if (claimed.count === 0) {
+        throw new HttpError(409, "This request is not pending (already decided, or not found for your institution)");
+      }
 
-    if (!verificationRequest) {
-      res.status(404).json({ error: "Verification request not found for this institution" });
-      return;
-    }
-
-    if (verificationRequest.status !== "pending") {
-      res.status(400).json({ error: `Cannot approve request with status '${verificationRequest.status}'` });
-      return;
-    }
-
-    const credential = await prisma.credential.findUnique({
-      where: { id: verificationRequest.credentialId },
-    });
-
-    if (!credential) {
-      res.status(404).json({ error: "Associated credential not found" });
-      return;
-    }
-
-    const canonicalData = {
-      credentialId: credential.id,
-      issuerId,
-      candidateId: credential.candidateId,
-      credentialType: credential.credentialType,
-      credentialTitle: credential.credentialTitle,
-      issueDate: credential.issueDate ? credential.issueDate.toISOString() : null,
-      certificateNumber: credential.certificateNumber,
-      source: credential.source,
-      verifiedAt: new Date().toISOString(),
-      verifiedBy: actorUserId,
-    };
-
-    // 1. Append immutable event to hash chain
-    const chainEvent = await appendChainEvent(
-      issuerId,
-      credential.id,
-      "verified",
-      canonicalData,
-      actorUserId
-    );
-
-    // 2. Update Credential & VerificationRequest status
-    const [updatedCredential, updatedRequest] = await prisma.$transaction([
-      prisma.credential.update({
-        where: { id: credential.id },
+      const verificationRequest = await tx.verificationRequest.findUniqueOrThrow({ where: { id } });
+      // Only a credential still awaiting review moves; a revoked one must never come back.
+      const moved = await tx.credential.updateMany({
+        where: { id: verificationRequest.credentialId, status: "pending" },
         data: { status: "verified" },
-      }),
-      prisma.verificationRequest.update({
-        where: { id: verificationRequest.id },
-        data: {
-          status: "approved",
-          resolvedAt: new Date(),
-          resolvedBy: actorUserId,
-        },
-      }),
-    ]);
+      });
+      if (moved.count === 0) {
+        throw new HttpError(409, "The credential is no longer awaiting review");
+      }
+      const credential = await tx.credential.findUniqueOrThrow({ where: { id: verificationRequest.credentialId } });
+
+      const chainEvent = await appendChainEvent(tx, issuerId, credential.id, "verified", {
+        credentialId: credential.id,
+        issuerId,
+        candidateId: credential.candidateId,
+        credentialType: credential.credentialType,
+        credentialTitle: credential.credentialTitle,
+        issueDate: credential.issueDate ? credential.issueDate.toISOString() : null,
+        certificateNumber: credential.certificateNumber,
+        source: credential.source,
+        verifiedAt: new Date().toISOString(),
+        verifiedBy: actorUserId,
+      }, actorUserId);
+
+      return { credential, verificationRequest, chainEvent };
+    });
 
     res.status(200).json({
       message: "Verification request approved and recorded to tamper-evident hash chain",
-      credential: updatedCredential,
-      verificationRequest: updatedRequest,
-      chainEvent,
+      ...result,
     });
   } catch (error) {
-    console.error("Error approving verification request:", error);
-    res.status(500).json({ error: "Failed to approve verification request" });
+    sendError(res, error, "Failed to approve verification request");
   }
 });
 
 /**
  * POST /issuer/verification-requests/:id/reject
- * Rejects a verification request. Zero chain events are created.
+ * Rejects a pending request with a stored reason. No chain event is created.
  */
 router.post("/verification-requests/:id/reject", async (req: Request, res: Response): Promise<void> => {
   const { id } = req.params;
   const issuerId = req.issuer!.id;
   const actorUserId = req.user!.id;
+  const rawReason = req.body?.rejectionReason;
+  const rejectionReason = typeof rawReason === "string" ? rawReason.trim().slice(0, 1000) : "";
+
+  if (!rejectionReason) {
+    res.status(400).json({ error: "A rejection reason is required" });
+    return;
+  }
 
   try {
-    const verificationRequest = await prisma.verificationRequest.findFirst({
-      where: { id, issuerId },
-    });
-
-    if (!verificationRequest) {
-      res.status(404).json({ error: "Verification request not found for this institution" });
-      return;
-    }
-
-    if (verificationRequest.status !== "pending") {
-      res.status(400).json({ error: `Cannot reject request with status '${verificationRequest.status}'` });
-      return;
-    }
-
-    const [updatedCredential, updatedRequest] = await prisma.$transaction([
-      prisma.credential.update({
-        where: { id: verificationRequest.credentialId },
+    const result = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.verificationRequest.updateMany({
+        where: { id, issuerId, status: "pending" },
+        data: { status: "rejected", resolvedAt: new Date(), resolvedBy: actorUserId, rejectionReason },
+      });
+      if (claimed.count === 0) {
+        throw new HttpError(409, "This request is not pending (already decided, or not found for your institution)");
+      }
+      const verificationRequest = await tx.verificationRequest.findUniqueOrThrow({ where: { id } });
+      // Only a credential still awaiting review moves; a revoked one must never come back.
+      const moved = await tx.credential.updateMany({
+        where: { id: verificationRequest.credentialId, status: "pending" },
         data: { status: "rejected" },
-      }),
-      prisma.verificationRequest.update({
-        where: { id: verificationRequest.id },
-        data: {
-          status: "rejected",
-          resolvedAt: new Date(),
-          resolvedBy: actorUserId,
-        },
-      }),
-    ]);
-
-    res.status(200).json({
-      message: "Verification request rejected",
-      credential: updatedCredential,
-      verificationRequest: updatedRequest,
+      });
+      if (moved.count === 0) {
+        throw new HttpError(409, "The credential is no longer awaiting review");
+      }
+      const credential = await tx.credential.findUniqueOrThrow({ where: { id: verificationRequest.credentialId } });
+      return { credential, verificationRequest };
     });
+
+    res.status(200).json({ message: "Verification request rejected", ...result });
   } catch (error) {
-    console.error("Error rejecting verification request:", error);
-    res.status(500).json({ error: "Failed to reject verification request" });
+    sendError(res, error, "Failed to reject verification request");
   }
 });
 
@@ -423,67 +312,65 @@ router.post("/credentials", async (req: Request, res: Response): Promise<void> =
     return;
   }
 
+  const cleanEmail = String(candidateEmail).toLowerCase().trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+    res.status(400).json({ error: "candidateEmail is not a valid email address" });
+    return;
+  }
+  const parsedIssueDate = issueDate ? new Date(issueDate) : new Date();
+  if (Number.isNaN(parsedIssueDate.getTime())) {
+    res.status(400).json({ error: "issueDate is not a valid date" });
+    return;
+  }
+
   try {
-    const cleanEmail = candidateEmail.toLowerCase().trim();
+    const placeholderHash = await hashPassword(crypto.randomUUID());
 
-    // Find candidate user or auto-provision account if needed
-    let candidate = await prisma.user.findUnique({
-      where: { email: cleanEmail },
-    });
+    const { credential, chainEvent } = await prisma.$transaction(async (tx) => {
+      // Find the candidate, or provision one, inside the same transaction so a failure leaves no orphan account.
+      let candidate = await tx.user.findUnique({ where: { email: cleanEmail } });
+      if (candidate && candidate.role !== "candidate") {
+        throw new HttpError(409, "That email belongs to a staff or admin account, not a candidate");
+      }
+      if (!candidate) {
+        candidate = await tx.user.create({
+          data: { email: cleanEmail, passwordHash: placeholderHash, role: "candidate" },
+        });
+        await tx.candidateProfile.create({
+          data: {
+            userId: candidate.id,
+            publicUsername: `candidate_${candidate.id.substring(0, 8)}`,
+            name: cleanEmail.split("@")[0],
+          },
+        });
+      }
 
-    if (!candidate) {
-      const placeholderHash = await hashPassword(crypto.randomUUID());
-      candidate = await prisma.user.create({
+      const credential = await tx.credential.create({
         data: {
-          email: cleanEmail,
-          passwordHash: placeholderHash,
-          role: "candidate",
+          candidateId: candidate!.id,
+          issuerId,
+          source: "issuer_issued",
+          status: "verified",
+          credentialType: credentialType.trim(),
+          credentialTitle: credentialTitle.trim(),
+          issueDate: parsedIssueDate,
+          certificateNumber: certificateNumber ? certificateNumber.trim() : null,
         },
       });
-      await prisma.candidateProfile.create({
-        data: {
-          userId: candidate.id,
-          publicUsername: `candidate_${candidate.id.substring(0, 8)}`,
-          name: cleanEmail.split("@")[0],
-        },
-      });
-    }
-
-    const parsedIssueDate = issueDate ? new Date(issueDate) : new Date();
-
-    const credential = await prisma.credential.create({
-      data: {
-        candidateId: candidate.id,
+      const chainEvent = await appendChainEvent(tx, issuerId, credential.id, "issued", {
+        credentialId: credential.id,
         issuerId,
+        candidateId: candidate!.id,
+        credentialType: credential.credentialType,
+        credentialTitle: credential.credentialTitle,
+        issueDate: parsedIssueDate.toISOString(),
+        certificateNumber: credential.certificateNumber,
         source: "issuer_issued",
-        status: "verified",
-        credentialType: credentialType.trim(),
-        credentialTitle: credentialTitle.trim(),
-        issueDate: parsedIssueDate,
-        certificateNumber: certificateNumber ? certificateNumber.trim() : null,
-      },
+        issuedAt: new Date().toISOString(),
+        issuedBy: actorUserId,
+      }, actorUserId);
+      return { credential, chainEvent };
     });
-
-    const canonicalData = {
-      credentialId: credential.id,
-      issuerId,
-      candidateId: candidate.id,
-      credentialType: credential.credentialType,
-      credentialTitle: credential.credentialTitle,
-      issueDate: parsedIssueDate.toISOString(),
-      certificateNumber: credential.certificateNumber,
-      source: "issuer_issued",
-      issuedAt: new Date().toISOString(),
-      issuedBy: actorUserId,
-    };
-
-    const chainEvent = await appendChainEvent(
-      issuerId,
-      credential.id,
-      "issued",
-      canonicalData,
-      actorUserId
-    );
 
     res.status(201).json({
       message: "Credential directly issued and committed to hash chain",
@@ -491,68 +378,45 @@ router.post("/credentials", async (req: Request, res: Response): Promise<void> =
       chainEvent,
     });
   } catch (error) {
-    console.error("Error directly issuing credential:", error);
-    res.status(500).json({ error: "Failed to directly issue credential" });
+    sendError(res, error, "Failed to directly issue credential");
   }
 });
 
 /**
  * POST /issuer/credentials/:id/revoke
- * Revokes a verified credential, appending a 'revoked' chain event.
+ * In one transaction: flip verified -> revoked (only once) and append the revoked chain event.
  */
 router.post("/credentials/:id/revoke", async (req: Request, res: Response): Promise<void> => {
   const { id } = req.params;
-  const { reason } = req.body;
   const issuerId = req.issuer!.id;
   const actorUserId = req.user!.id;
+  const rawReason = req.body?.reason;
+  const reason = (typeof rawReason === "string" && rawReason.trim().slice(0, 1000)) || "Revoked by issuing authority";
 
   try {
-    const credential = await prisma.credential.findFirst({
-      where: { id, issuerId },
+    const result = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.credential.updateMany({
+        where: { id, issuerId, status: "verified" },
+        data: { status: "revoked" },
+      });
+      if (claimed.count === 0) {
+        throw new HttpError(409, "Only a verified credential of your institution can be revoked");
+      }
+      const credential = await tx.credential.findUniqueOrThrow({ where: { id } });
+      const chainEvent = await appendChainEvent(tx, issuerId, credential.id, "revoked", {
+        credentialId: credential.id,
+        issuerId,
+        candidateId: credential.candidateId,
+        revokedAt: new Date().toISOString(),
+        revokedBy: actorUserId,
+        reason,
+      }, actorUserId);
+      return { credential, chainEvent };
     });
 
-    if (!credential) {
-      res.status(404).json({ error: "Credential not found for this institution" });
-      return;
-    }
-
-    if (credential.status !== "verified") {
-      res.status(400).json({ error: `Cannot revoke credential with status '${credential.status}'` });
-      return;
-    }
-
-    const canonicalData = {
-      credentialId: credential.id,
-      issuerId,
-      candidateId: credential.candidateId,
-      revokedAt: new Date().toISOString(),
-      revokedBy: actorUserId,
-      reason: reason ? String(reason).trim() : "Revoked by issuing authority",
-    };
-
-    // 1. Append revoked event to chain
-    const chainEvent = await appendChainEvent(
-      issuerId,
-      credential.id,
-      "revoked",
-      canonicalData,
-      actorUserId
-    );
-
-    // 2. Update Credential status
-    const updatedCredential = await prisma.credential.update({
-      where: { id: credential.id },
-      data: { status: "revoked" },
-    });
-
-    res.status(200).json({
-      message: "Credential revoked and recorded to hash chain",
-      credential: updatedCredential,
-      chainEvent,
-    });
+    res.status(200).json({ message: "Credential revoked and recorded to hash chain", ...result });
   } catch (error) {
-    console.error("Error revoking credential:", error);
-    res.status(500).json({ error: "Failed to revoke credential" });
+    sendError(res, error, "Failed to revoke credential");
   }
 });
 
@@ -567,17 +431,18 @@ router.get("/chain-audit", async (req: Request, res: Response): Promise<void> =>
   try {
     const rawEvents = await prisma.credentialEvent.findMany({
       where: { issuerId },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      orderBy: { seq: "asc" },
     });
 
-    const auditResult = await verifyChain(issuerId);
+    const auditResult = verifyEvents(rawEvents);
 
     // Map audit validation results back onto full event list
     const resultMap = new Map(auditResult.events.map((e) => [e.id, e.result]));
 
-    const enrichedEvents = rawEvents.map((evt, idx) => ({
+    const enrichedEvents = rawEvents.map((evt) => ({
       id: evt.id,
-      position: idx + 1,
+      position: evt.seq,
+      hashVersion: evt.hashVersion,
       eventType: evt.eventType,
       credentialId: evt.credentialId,
       contentHash: evt.contentHash,
@@ -592,6 +457,7 @@ router.get("/chain-audit", async (req: Request, res: Response): Promise<void> =>
       issuerId,
       institutionName: req.issuer!.name,
       algorithm: "SHA-256",
+      legacyEvents: rawEvents.filter((e) => e.hashVersion === 1).length,
       chainValid: auditResult.chainValid,
       firstBreak: auditResult.firstBreak,
       totalEvents: enrichedEvents.length,

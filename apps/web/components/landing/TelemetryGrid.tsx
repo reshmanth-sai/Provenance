@@ -5,27 +5,27 @@ import { Cpu, ShieldCheck, Zap, Lock } from "lucide-react";
 
 const METRICS = [
   {
-    num: "0.82ms",
-    label: "Deterministic Latency",
-    subtext: "Instant cryptographic verification without slow blockchain gas fees or human delays.",
+    num: "1 Link",
+    label: "Public Verification",
+    subtext: "Anyone can check a credential's status from its link or QR code, with no account needed.",
     icon: Zap,
   },
   {
     num: "256-Bit",
-    label: "Elliptic Security",
-    subtext: "ECDSA-P256 hardware security module compatibility matching modern national e-passports.",
+    label: "SHA-256 Hashing",
+    subtext: "Every issued, verified or revoked credential is hashed into its institution's chain.",
     icon: Lock,
   },
   {
-    num: "100%",
-    label: "Tamper Detection",
-    subtext: "A single altered pixel or byte instantly invalidates the SHA-256 parent hash pointer.",
+    num: "Every",
+    label: "Edit Detected",
+    subtext: "Changing a recorded event changes its SHA-256 hash, so the chain check flags it.",
     icon: ShieldCheck,
   },
   {
-    num: "Zero",
-    label: "Third-Party Trust",
-    subtext: "Verification requires no central vendor database to be online; all mathematical proofs are self-contained.",
+    num: "Issuer",
+    label: "Confirmed, Not Guessed",
+    subtext: "Document checks only flag things for a human. Only the institution can mark a credential verified.",
     icon: Cpu,
   },
 ];
@@ -47,7 +47,7 @@ export default function TelemetryGrid() {
             </p>
           </div>
           <div className="text-xs font-mono text-slate-500">
-            METRICS_REFRESH: REALTIME // SLA: 99.99%
+            HOW THE CHECKS WORK
           </div>
         </div>
 
