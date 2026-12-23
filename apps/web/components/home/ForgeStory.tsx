@@ -58,6 +58,7 @@ export default function ForgeStory() {
           <p className={styles.inYear}>in <Line field="year" value={copy.year} max={4} onChange={set("year")} /></p>
           <p className={styles.imprint}>Recorded with Provenance</p>
         </div>
+        <a className={styles.maker} href="https://github.com/reshmanth-sai"><span>Designed and built by Reshmanth Sai</span></a>
         <div className={styles.corner}>
           <h1>Try to forge this degree.</h1>
           <p>Click a line and change it. The seal is drawn from the words, so it changes with them. The university’s copy doesn’t. Provenance keeps that copy, and anyone can check against it.</p>

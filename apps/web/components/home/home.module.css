@@ -39,7 +39,12 @@
 .inYear { display: flex; align-items: baseline; gap: 0.4em; }
 .year { font-size: 1.7em; }
 .imprint { margin-top: 1.1em; font-size: 14px; color: var(--soft); }
-@media (hover: hover) and (pointer: fine) { .line:hover::after { opacity: 1; } }
+/* Set into the bottom border, where an engraver signs a banknote. The link is taller than its words so it is easy to tap. */
+.maker { position: absolute; z-index: 1; left: 50%; bottom: 0; height: 40px; display: grid; place-items: center; transform: translateX(-50%); font-size: 13px; line-height: 18px; white-space: nowrap; color: var(--soft); }
+.maker span { padding: 0 14px; background: var(--paper); text-decoration: underline transparent; text-underline-offset: 3px; transition: color 160ms ease, text-decoration-color 160ms ease; }
+.page .maker:focus-visible { outline: none; }
+.maker:focus-visible span { outline: 2px solid var(--petrol); }
+@media (hover: hover) and (pointer: fine) { .line:hover::after { opacity: 1; } .maker:hover span { color: var(--ink); text-decoration-color: currentColor; } }
 
 .corner { max-width: 400px; align-self: end; position: relative; z-index: 1; }
 .corner:last-child { justify-self: end; }
