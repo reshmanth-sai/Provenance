@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@provenance/db": "*",
+    "@simplewebauthn/server": "^14.2.1",
     "aws4fetch": "^1.0.20",
     "cookie-parser": "^1.4.6",
     "cors": "^2.8.5",

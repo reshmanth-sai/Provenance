@@ -1,6 +1,7 @@
 import crypto from "crypto";
-import { prisma } from "@provenance/db";
+import { prisma, type Issuer } from "@provenance/db";
 import { env } from "../env.js";
+import { HttpError } from "../lib/http.js";
 import { sendMail } from "./mailer.js";
 import type { TxClient } from "./hash-chain.js";
 
@@ -9,7 +10,7 @@ type Purpose = "verify_email" | "reset_password";
 const HOUR = 60 * 60 * 1000;
 const LIFETIME: Record<Purpose, number> = { verify_email: 48 * HOUR, reset_password: 1 * HOUR };
 
-const hashToken = (token: string) => crypto.createHash("sha256").update(token).digest("hex");
+export const hashToken = (token: string) => crypto.createHash("sha256").update(token).digest("hex");
 
 /** Creates a single-use link and invalidates earlier ones. Only the token's hash is stored. */
 async function createLink(userId: string, purpose: Purpose, page: string, lifetime = LIFETIME[purpose]): Promise<string> {
@@ -18,9 +19,11 @@ async function createLink(userId: string, purpose: Purpose, page: string, lifeti
     prisma.emailToken.deleteMany({ where: { userId, purpose } }),
     prisma.emailToken.create({ data: { tokenHash: hashToken(token), userId, purpose, expiresAt: new Date(Date.now() + lifetime) } }),
   ]);
-  // In the fragment, so the token never reaches server logs or Referer headers.
-  return `${env.FRONTEND_URL.replace(/\/+$/, "")}${page}#token=${token}`;
+  return linkTo(page, token);
 }
+
+// In the fragment, so the token never reaches server logs or Referer headers.
+const linkTo = (page: string, token: string) => `${env.FRONTEND_URL.replace(/\/+$/, "")}${page}#token=${token}`;
 
 /** Uses up a token. Returns its user id, or null if it is unknown, expired or already used. */
 export async function consumeToken(tx: TxClient, token: string, purpose: Purpose): Promise<string | null> {
@@ -56,5 +59,29 @@ export async function sendClaimEmail(user: { id: string; email: string }, instit
     to: user.email,
     subject: `${institution} issued you a credential`,
     text: `${institution} issued you "${title}" on Provenance.\n\nSet a password to claim your account:\n\n${link}\n\nThe link works once and expires in 7 days. After that, use "Forgot password" with this email address.`,
+  });
+}
+
+/** An address can join if it is new, or belongs to a staff account that was removed from its institution. */
+export async function assertInvitable(tx: TxClient, email: string) {
+  const user = await tx.user.findUnique({ where: { email }, include: { issuerMemberships: true } });
+  if (user && (user.role !== "issuer_staff" || user.issuerMemberships.length > 0)) {
+    throw new HttpError(409, "This address already has a Provenance account, so it cannot join as staff");
+  }
+  return user;
+}
+
+export async function sendInviteEmail(issuer: Issuer, email: string, role: string): Promise<void> {
+  const token = crypto.randomBytes(32).toString("base64url");
+  const data = { role, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + 7 * 24 * HOUR) };
+  await prisma.staffInvite.upsert({
+    where: { issuerId_email: { issuerId: issuer.id, email } },
+    update: data, // inviting again replaces the earlier link
+    create: { ...data, issuerId: issuer.id, email },
+  });
+  sendMail({
+    to: email,
+    subject: `Join ${issuer.name} on Provenance`,
+    text: `You have been invited to join ${issuer.name} on Provenance as ${role === "owner" ? "an owner" : "staff"}.\n\nSet a password to join:\n\n${linkTo("/accept-invite", token)}\n\nThe link works once and expires in 7 days. If you did not expect this, ignore this email.`,
   });
 }

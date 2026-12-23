@@ -1,7 +1,7 @@
 import dotenv from "dotenv";
 dotenv.config();
 
-import { prisma, hashPassword } from "./index.js";
+import { prisma, hashPassword, clearSecondStep } from "./index.js";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -31,6 +31,8 @@ async function main() {
       role: "platform_admin",
     },
   });
+
+  await clearSecondStep(adminUser.id);
 
   console.log(`
 ================================================================================

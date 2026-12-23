@@ -391,7 +391,8 @@ Estimates assume one developer working with AI help, and are rough.
 - [x] **Tests and CI:** API integration tests against a real Postgres (node:test) and GitHub Actions: build, typecheck, tests, migration drift check, audit and Docker image builds. CI uses a throwaway Postgres container, so it needs no Neon account or secrets.
 - [x] **Validation:** a zod schema on every route that accepts a body, and the whole environment is validated at startup.
 - [x] **Accounts:** email confirmation, password reset, claim links for candidates who were issued a credential, server-side sessions, per-account sign-in throttling. Built on the existing auth instead of Better Auth: it needed no password migration and no rewrite of every protected route. Revisit when adding passkeys / 2FA.
-- [ ] **Staff security:** 2FA or passkeys for staff and admins, and staff invites.
+- [x] **Staff security:** staff and admins must finish signing in with a passkey (or a single-use recovery code). Owners invite and remove colleagues; removing and re-inviting someone also resets their lost passkeys. `npm run admin:create` resets an admin's.
+- [x] **Domain squatting:** an unproved application no longer reserves a domain.
 - [x] **Domain proof:** a unique DNS TXT record (`_provenance.<domain>`), required before an admin can approve. Checked once, not re-checked later. It proves control of a domain, not that the institution is genuine, so the admin review still matters.
 - [x] **Storage:** any S3-compatible bucket when `S3_BUCKET` is set, a local folder otherwise. Files are only read through the API after an access check, so there are no signed links to leak.
 - [x] **Background analysis:** non-blocking, with three tries, crash recovery and clean shutdown. The `Document` table is the queue and the API process is the worker. This replaces pg-boss, which polls all the time and would keep Neon awake. Move it to its own process when analysis load slows the API down.

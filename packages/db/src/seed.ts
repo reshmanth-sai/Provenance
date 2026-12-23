@@ -4,7 +4,7 @@ dotenv.config();
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
-import { prisma, hashPassword } from "./index.js";
+import { prisma, hashPassword, clearSecondStep } from "./index.js";
 
 function deterministicSerialize(obj: any): string {
   if (obj === null || typeof obj !== "object") {
@@ -97,7 +97,7 @@ async function main() {
   });
 
   const acmeIssuer = await prisma.issuer.upsert({
-    where: { domain: "acme.edu" },
+    where: { reservedDomain: "acme.edu" },
     update: {
       name: "Acme University",
       status: "approved",
@@ -107,6 +107,7 @@ async function main() {
     create: {
       name: "Acme University",
       domain: "acme.edu",
+      reservedDomain: "acme.edu",
       status: "approved",
       approvedBy: adminUser.id,
       approvedAt: new Date("2026-01-15T10:00:00Z"),
@@ -120,7 +121,7 @@ async function main() {
       id: "acme-staff-link",
       issuerId: acmeIssuer.id,
       userId: acmeStaffUser.id,
-      role: "staff",
+      role: "owner",
     },
   });
 
@@ -141,7 +142,7 @@ async function main() {
   });
 
   const stanfordIssuer = await prisma.issuer.upsert({
-    where: { domain: "westmere.edu" },
+    where: { reservedDomain: "westmere.edu" },
     update: {
       name: "Westmere University",
       status: "approved",
@@ -151,6 +152,7 @@ async function main() {
     create: {
       name: "Westmere University",
       domain: "westmere.edu",
+      reservedDomain: "westmere.edu",
       status: "approved",
       approvedBy: adminUser.id,
       approvedAt: new Date("2026-02-01T14:30:00Z"),
@@ -164,7 +166,7 @@ async function main() {
       id: "stanford-staff-link",
       issuerId: stanfordIssuer.id,
       userId: stanfordStaffUser.id,
-      role: "staff",
+      role: "owner",
     },
   });
 
@@ -185,7 +187,7 @@ async function main() {
   });
 
   const apexIssuer = await prisma.issuer.upsert({
-    where: { domain: "apex.edu" },
+    where: { id: "apex-institute" },
     update: {
       name: "Apex Institute of Technology",
       status: "pending",
@@ -193,6 +195,7 @@ async function main() {
       approvedAt: null,
     },
     create: {
+      id: "apex-institute",
       name: "Apex Institute of Technology",
       domain: "apex.edu",
       status: "pending",
@@ -208,9 +211,11 @@ async function main() {
       id: "apex-staff-link",
       issuerId: apexIssuer.id,
       userId: apexStaffUser.id,
-      role: "staff",
+      role: "owner",
     },
   });
+
+  for (const { id } of [adminUser, acmeStaffUser, stanfordStaffUser, apexStaffUser]) await clearSecondStep(id);
 
   // 5. Candidate 1: Alex Rivera (@alex_rivera)
   const alexEmail = "candidate@provenance.test";

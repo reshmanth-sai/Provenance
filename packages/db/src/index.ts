@@ -22,4 +22,14 @@ export async function comparePassword(plainPassword: string, passwordHash: strin
   return bcrypt.compare(plainPassword, passwordHash);
 }
 
+/** Signs a user out everywhere and forgets their passkeys, so the next sign-in sets up a new one. */
+export async function clearSecondStep(userId: string): Promise<void> {
+  const where = { userId };
+  await prisma.$transaction([
+    prisma.session.deleteMany({ where }),
+    prisma.passkey.deleteMany({ where }),
+    prisma.recoveryCode.deleteMany({ where }),
+  ]);
+}
+
 export * from "@prisma/client";

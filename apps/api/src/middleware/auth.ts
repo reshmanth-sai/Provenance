@@ -8,12 +8,12 @@ export interface AuthUser {
   id: string;
   email: string;
   role: string;
+  sid: string;
+  passkey: boolean; // signed in with a passkey or recovery code, not just the password
 }
 
-export interface JwtTokenPayload {
+export interface JwtTokenPayload extends Omit<AuthUser, "id"> {
   userId: string;
-  email: string;
-  role: string;
 }
 
 declare global {
@@ -21,6 +21,7 @@ declare global {
     interface Request {
       user?: AuthUser;
       issuer?: Issuer;
+      issuerRole?: string;
     }
   }
 }
@@ -48,6 +49,8 @@ export function authenticateToken(req: Request, res: Response, next: NextFunctio
       id: payload.userId,
       email: payload.email,
       role: payload.role,
+      sid: payload.sid,
+      passkey: payload.passkey,
     };
     next();
   } catch (_error) {
@@ -84,6 +87,11 @@ export function requireRole(...allowedRoles: string[]) {
         },
       });
       res.status(403).json({ error: "Forbidden: insufficient permissions for this role" });
+      return;
+    }
+
+    if (req.user.role !== "candidate" && !req.user.passkey) {
+      res.status(403).json({ error: "Finish signing in with your passkey", code: "passkey_required" });
       return;
     }
 
@@ -134,6 +142,7 @@ export async function requireApprovedIssuer(
     }
 
     req.issuer = issuer;
+    req.issuerRole = issuerUser.role;
     next();
   } catch (error) {
     res.status(500).json({ error: "Internal server error during authorization check" });

@@ -8,6 +8,7 @@ export interface User {
   email: string;
   role: "candidate" | "issuer_staff" | "platform_admin";
   emailVerified: boolean;
+  needsPasskey: "setup" | "verify" | null;
 }
 
 interface AuthContextType {

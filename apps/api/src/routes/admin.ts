@@ -152,6 +152,7 @@ router.post("/institutions/:id/reject", async (req: Request<{ id: string }>, res
         where: { id, status: "pending" },
         data: {
           status: "rejected",
+          reservedDomain: null, // free for a genuine application
         },
       }),
       prisma.issuer.findUniqueOrThrow({ where: { id } }),

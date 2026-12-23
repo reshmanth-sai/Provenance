@@ -56,6 +56,15 @@ export const loginBody = z.object({
 export const verifyEmailBody = z.object({ token });
 export const forgotPasswordBody = z.object({ email });
 export const resetPasswordBody = z.object({ token, password: newPassword });
+export const acceptInviteBody = resetPasswordBody;
+
+const credentialResponse = z.looseObject({ id: z.string().max(1400), response: z.looseObject({}) }, "The passkey response is not valid");
+export const passkeyRegisterBody = z.object({ response: credentialResponse, name: text("A name for the passkey", 60) });
+export const passkeyAuthBody = z.object({ response: credentialResponse });
+export const recoveryBody = z.object({
+  code: z.string("Enter a recovery code").trim().toLowerCase().regex(/^[0-9a-f]{5}(-[0-9a-f]{5}){3}$/, "A recovery code looks like 1a2b3-4c5d6-7e8f9-0a1b2"),
+});
+export const inviteBody = z.object({ email, role: z.enum(["owner", "staff"], "Choose owner or staff") });
 
 export const profileBody = z.object({
   name: text("Name", 120),

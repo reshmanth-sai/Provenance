@@ -1,7 +1,7 @@
 import dotenv from "dotenv";
 dotenv.config();
 
-import { prisma, hashPassword } from "./index.js";
+import { prisma, hashPassword, clearSecondStep } from "./index.js";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -28,7 +28,7 @@ Example:
 
   // 1. Create or Find Issuer
   const issuer = await prisma.issuer.upsert({
-    where: { domain: domain.toLowerCase().trim() },
+    where: { reservedDomain: domain.toLowerCase().trim() },
     update: {
       name: name.trim(),
       status: autoApprove ? "approved" : "pending",
@@ -37,6 +37,7 @@ Example:
     create: {
       name: name.trim(),
       domain: domain.toLowerCase().trim(),
+      reservedDomain: domain.toLowerCase().trim(),
       status: autoApprove ? "approved" : "pending",
       approvedAt: autoApprove ? new Date() : null,
     },
@@ -61,13 +62,15 @@ Example:
     },
   });
 
+  await clearSecondStep(staffUser.id);
+
   console.log(`   -> Staff User created: ${staffUser.email} (Role: ${staffUser.role})`);
 
   // 3. Link Staff to Issuer
   // The old id was `${issuer.id}-${user.id}`.slice(0, 36), i.e. just issuer.id, so a second staff member replaced the first.
   const existingLink = await prisma.issuerUser.findFirst({ where: { issuerId: issuer.id, userId: staffUser.id } });
   if (!existingLink) {
-    await prisma.issuerUser.create({ data: { issuerId: issuer.id, userId: staffUser.id, role: "staff" } });
+    await prisma.issuerUser.create({ data: { issuerId: issuer.id, userId: staffUser.id, role: "owner" } });
   }
 
   console.log(`   -> Staff successfully linked to ${issuer.name}`);

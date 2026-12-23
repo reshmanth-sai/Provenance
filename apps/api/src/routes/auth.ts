@@ -1,8 +1,6 @@
-import { Router, Request, Response, CookieOptions } from "express";
-import jwt from "jsonwebtoken";
+import { Router, Request, Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { prisma, hashPassword, comparePassword } from "@provenance/db";
-import { env } from "../env.js";
 import { HttpError, sendError, validateBody } from "../lib/http.js";
 import {
   forgotPasswordBody,
@@ -10,13 +8,16 @@ import {
   registerBody,
   registerInstitutionBody,
   resetPasswordBody,
+  acceptInviteBody,
   verifyEmailBody,
 } from "../lib/schemas.js";
-import { authenticateToken, JwtTokenPayload } from "../middleware/auth.js";
-import { consumeToken, sendPasswordResetEmail, sendVerificationEmail } from "../services/account.js";
+import { authenticateToken } from "../middleware/auth.js";
+import { assertInvitable, consumeToken, hashToken, sendPasswordResetEmail, sendVerificationEmail } from "../services/account.js";
 import { recordSecurityEvent } from "../services/security-logger.js";
+import { readSessionId, refreshCookieOptions, sessionResponse, startSession } from "../services/session.js";
+import passkeyRoutes from "./passkeys.js";
 
-// shortcut: a short list of big public providers; Phase 1 domain verification (DNS TXT) replaces it.
+// Only an early, clear message: the DNS proof is what really stops these.
 const FREEMAIL_DOMAINS = new Set([
   "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com",
   "icloud.com", "me.com", "proton.me", "protonmail.com", "aol.com", "gmx.com", "mail.com",
@@ -25,36 +26,7 @@ const FREEMAIL_DOMAINS = new Set([
 
 const router = Router();
 
-const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
-
-function refreshCookieOptions(maxAge?: number): CookieOptions {
-  return {
-    httpOnly: true,
-    secure: env.NODE_ENV === "production" || env.COOKIE_SAME_SITE === "none",
-    sameSite: env.COOKIE_SAME_SITE,
-    path: "/",
-    ...(maxAge !== undefined && { maxAge }),
-  };
-}
-
-type SessionUser = { id: string; email: string; role: string; emailVerifiedAt: Date | null };
-
-const publicUser = (u: SessionUser) => ({ id: u.id, email: u.email, role: u.role, emailVerified: u.emailVerifiedAt !== null });
-
-function signAccessToken(u: SessionUser): string {
-  const payload: JwtTokenPayload = { userId: u.id, email: u.email, role: u.role };
-  return jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.JWT_ACCESS_EXPIRY as any });
-}
-
-/** Session id from the refresh cookie, or null if it is missing, forged or expired. */
-function readSessionId(req: Request): string | null {
-  try {
-    const { sid } = jwt.verify(req.cookies?.refreshToken ?? "", env.JWT_REFRESH_SECRET) as { sid?: unknown };
-    return typeof sid === "string" ? sid : null;
-  } catch {
-    return null;
-  }
-}
+router.use("/passkeys", passkeyRoutes);
 
 // shortcut: counters live in this process; move to a shared store before running more than one API instance.
 const loginLimiter = rateLimit({
@@ -92,7 +64,7 @@ router.post("/register", validateBody(registerBody), async (req: Request, res: R
     });
     await sendVerificationEmail(user);
 
-    res.status(201).json({ ...publicUser(user), createdAt: user.createdAt });
+    res.status(201).json({ id: user.id, email: user.email, role: user.role, emailVerified: false, createdAt: user.createdAt });
   } catch (error) {
     sendError(res, error, "Internal server error during registration");
   }
@@ -117,9 +89,9 @@ router.post("/register-institution", validateBody(registerInstitutionBody), asyn
       return;
     }
 
-    // Check if domain is already registered
+    // Unproved applications do not count, so nobody can block an institution by applying first.
     const existingDomain = await prisma.issuer.findUnique({
-      where: { domain: cleanDomain },
+      where: { reservedDomain: cleanDomain },
     });
     if (existingDomain) {
       res.status(409).json({ error: "An institution with this domain is already registered" });
@@ -131,7 +103,7 @@ router.post("/register-institution", validateBody(registerInstitutionBody), asyn
       where: { email: cleanEmail },
     });
     if (existingUser) {
-      res.status(409).json({ error: "An account with this staff email already exists" });
+      res.status(409).json({ error: "An account with this staff email already exists. If it is yours, use \"Forgot password\" on the sign-in page." });
       return;
     }
 
@@ -159,7 +131,7 @@ router.post("/register-institution", validateBody(registerInstitutionBody), asyn
         data: {
           issuerId: newIssuer.id,
           userId: newUser.id,
-          role: "staff",
+          role: "owner",
         },
       });
 
@@ -209,13 +181,7 @@ router.post("/login", validateBody(loginBody), loginLimiter, async (req: Request
       return;
     }
 
-    const [, session] = await prisma.$transaction([
-      prisma.session.deleteMany({ where: { userId: user.id, expiresAt: { lt: new Date() } } }),
-      prisma.session.create({ data: { userId: user.id, expiresAt: new Date(Date.now() + SESSION_MS) } }),
-    ]);
-    const refreshToken = jwt.sign({ sid: session.id }, env.JWT_REFRESH_SECRET, { expiresIn: SESSION_MS / 1000 });
-    res.cookie("refreshToken", refreshToken, refreshCookieOptions(SESSION_MS));
-    res.status(200).json({ accessToken: signAccessToken(user), user: publicUser(user) });
+    res.status(200).json(await startSession(res, user));
   } catch (error) {
     sendError(res, error, "Internal server error during login");
   }
@@ -230,7 +196,7 @@ router.post("/refresh", async (req: Request, res: Response): Promise<void> => {
       res.status(401).json({ error: "Your session has ended. Please sign in again." });
       return;
     }
-    res.status(200).json({ accessToken: signAccessToken(session.user), user: publicUser(session.user) });
+    res.status(200).json(await sessionResponse(session, session.user));
   } catch (error) {
     sendError(res, error, "Internal server error during token refresh");
   }
@@ -297,6 +263,39 @@ router.post("/reset-password", validateBody(resetPasswordBody), async (req: Requ
     res.status(200).json({ message: "Password updated. You can sign in now." });
   } catch (error) {
     sendError(res, error, "Failed to reset password");
+  }
+});
+
+// POST /auth/accept-invite: the emailed link proves the mailbox.
+router.post("/accept-invite", validateBody(acceptInviteBody), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const passwordHash = await hashPassword(req.body.password);
+    const tokenHash = hashToken(req.body.token);
+    const { user, invite } = await prisma.$transaction(async (tx) => {
+      const invite = await tx.staffInvite.findUnique({ where: { tokenHash }, include: { issuer: true } });
+      const { count } = await tx.staffInvite.deleteMany({ where: { tokenHash, expiresAt: { gt: new Date() } } });
+      if (!invite || count === 0) throw new HttpError(400, "This invitation has expired or was already used. Ask for a new one.");
+      const former = await assertInvitable(tx, invite.email);
+      if (former) {
+        // Returning staff start clean. This is also how an owner helps someone who lost every passkey.
+        const where = { userId: former.id };
+        await tx.session.deleteMany({ where });
+        await tx.passkey.deleteMany({ where });
+        await tx.recoveryCode.deleteMany({ where });
+        await tx.emailToken.deleteMany({ where });
+      }
+      const user = await tx.user.upsert({
+        where: { email: invite.email },
+        update: { passwordHash, emailVerifiedAt: new Date() },
+        create: { email: invite.email, passwordHash, role: "issuer_staff", emailVerifiedAt: new Date() },
+      });
+      await tx.issuerUser.create({ data: { issuerId: invite.issuerId, userId: user.id, role: invite.role } });
+      return { user, invite };
+    });
+    recordSecurityEvent({ req, action: "staff_invite_accepted", severity: "info", targetType: "auth", actorId: user.id, metadata: { issuerId: invite.issuerId, role: invite.role } });
+    res.status(200).json({ message: `You have joined ${invite.issuer.name}. Sign in to set up your passkey.` });
+  } catch (error) {
+    sendError(res, error, "Failed to accept the invitation");
   }
 });
 

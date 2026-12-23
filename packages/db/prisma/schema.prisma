@@ -17,6 +17,8 @@ model User {
   createdAt         DateTime              @default(now())
   sessions          Session[]
   emailTokens       EmailToken[]
+  passkeys          Passkey[]
+  recoveryCodes     RecoveryCode[]
   profile           CandidateProfile?
   documents         Document[]
   credentials       Credential[]
@@ -31,13 +33,53 @@ model User {
 
 /// One signed-in browser. Deleting the row ends that session at the next token refresh.
 model Session {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+  passkeyAt   DateTime? // set when the sign-in was completed with a passkey or recovery code
+  challenge   String? // passkey request in progress, used once
+  challengeAt DateTime?
+
+  @@index([userId])
+}
+
+/// A public key only, so a leaked database does not let anyone sign in.
+model Passkey {
+  id         String    @id // credential id, base64url
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publicKey  Bytes
+  counter    BigInt
+  transports String[]
+  name       String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  @@index([userId])
+}
+
+/// Single-use stand-in for a lost passkey. Only the SHA-256 is stored.
+model RecoveryCode {
+  codeHash String @id
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model StaffInvite {
   id        String   @id @default(uuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  issuerId  String
+  issuer    Issuer   @relation(fields: [issuerId], references: [id], onDelete: Cascade)
+  email     String
+  role      String // owner | staff
+  tokenHash String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
 
-  @@index([userId])
+  @@unique([issuerId, email])
 }
 
 /// Single-use emailed link. Only the SHA-256 of the token is stored.
@@ -64,7 +106,8 @@ model CandidateProfile {
 model Issuer {
   id               String                @id @default(uuid())
   name             String
-  domain           String                @unique
+  domain           String
+  reservedDomain   String?               @unique // the domain, once proved or approved; unproved applications reserve nothing
   status           String                @default("pending") // pending | approved | rejected
   approvedBy       String?
   approver         User?                 @relation("IssuerApprover", fields: [approvedBy], references: [id], onDelete: SetNull)
@@ -73,6 +116,7 @@ model Issuer {
   domainVerifiedAt DateTime?
   createdAt        DateTime              @default(now())
   members          IssuerUser[]
+  invites          StaffInvite[]
   credentials      Credential[]
   requests         VerificationRequest[]
   credentialEvents CredentialEvent[]
@@ -84,7 +128,7 @@ model IssuerUser {
   issuer   Issuer @relation(fields: [issuerId], references: [id], onDelete: Cascade)
   userId   String
   user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role     String @default("staff")
+  role     String @default("staff") // owner | staff
 }
 
 model Document {

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../../context/AuthContext";
+import { homeFor } from "../../lib/home";
 import { ShieldCheck, LogIn, AlertCircle } from "lucide-react";
 
 export default function LoginPage() {
@@ -16,15 +17,7 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (user) {
-      if (user.role === "candidate") {
-        router.push("/dashboard");
-      } else if (user.role === "issuer_staff") {
-        router.push("/issuer/queue");
-      } else if (user.role === "platform_admin") {
-        router.push("/admin");
-      }
-    }
+    if (user) router.push(homeFor(user));
   }, [user, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -34,13 +27,7 @@ export default function LoginPage() {
 
     const res = await login(email, password);
     if (res.success && res.user) {
-      if (res.user.role === "candidate") {
-        router.push("/dashboard");
-      } else if (res.user.role === "issuer_staff") {
-        router.push("/issuer/queue");
-      } else if (res.user.role === "platform_admin") {
-        router.push("/admin");
-      }
+      router.push(homeFor(res.user));
     } else {
       setError(res.error || "Invalid email or password");
       setSubmitting(false);

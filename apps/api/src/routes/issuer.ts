@@ -6,6 +6,7 @@ import { HttpError, sendError, validateBody } from "../lib/http.js";
 import { issueCredentialBody, rejectBody, revokeBody } from "../lib/schemas.js";
 import { sendClaimEmail } from "../services/account.js";
 import { appendChainEvent, verifyChain, verifyEvents } from "../services/hash-chain.js";
+import teamRoutes from "./team.js";
 import { domainRecord, hasDomainRecord } from "../services/domain-proof.js";
 import { getObject } from "../services/file-storage.js";
 
@@ -94,6 +95,7 @@ router.get("/domain", authenticateToken, requireRole("issuer_staff"), async (req
 router.post("/domain/verify", authenticateToken, requireRole("issuer_staff"), async (req: Request, res: Response): Promise<void> => {
   try {
     const issuer = await ownIssuer(req.user!.id);
+    if (issuer.status === "rejected") throw new HttpError(409, "This application was not approved. Apply again to restart.");
     if (!issuer.domainVerifiedAt) {
       const found = await hasDomainRecord(issuer).catch((error) => {
         console.error(`[DOMAIN] lookup for ${issuer.domain} failed:`, error.message);
@@ -106,7 +108,7 @@ router.post("/domain/verify", authenticateToken, requireRole("issuer_staff"), as
       await prisma.$transaction(async (tx) => {
         const { count } = await tx.issuer.updateMany({
           where: { id: issuer.id, domainVerifiedAt: null },
-          data: { domainVerifiedAt: issuer.domainVerifiedAt },
+          data: { domainVerifiedAt: issuer.domainVerifiedAt, reservedDomain: issuer.domain },
         });
         if (count === 0) return;
         await tx.auditLog.create({
@@ -116,12 +118,14 @@ router.post("/domain/verify", authenticateToken, requireRole("issuer_staff"), as
     }
     res.status(200).json(domainProof(issuer));
   } catch (error) {
-    sendError(res, error, "Failed to check the domain");
+    const taken = (error as { code?: string }).code === "P2002";
+    sendError(res, taken ? new HttpError(409, "Another application has already proved this domain. Ask a colleague to invite you.") : error, "Failed to check the domain");
   }
 });
 
 // All following routes strictly require standard Authorization: Bearer <token> header
 router.use(authenticateToken, requireRole("issuer_staff"), requireApprovedIssuer);
+router.use("/team", teamRoutes);
 
 /**
  * GET /issuer/verification-requests

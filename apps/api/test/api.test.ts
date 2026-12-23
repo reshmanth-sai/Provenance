@@ -142,12 +142,65 @@ async function candidate(name: string, { verified = true } = {}) {
   return { email, token, cookie, username, verifyToken };
 }
 
+/** A software passkey, so the real WebAuthn checks run. */
+const passkeys = new Map<string, { id: Buffer; key: crypto.KeyObject; counter: number }>();
+const sha256 = (data: crypto.BinaryLike) => crypto.createHash("sha256").update(data).digest();
+
+async function register(email: string, token: string, { origin = "http://web.test", flags = 0x45 } = {}) {
+  const options = await call("POST", "/auth/passkeys/register/options", undefined, { token });
+  if (options.status !== 200) return options;
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const jwk = publicKey.export({ format: "jwk" });
+  const id = crypto.randomBytes(16);
+  const cose = Buffer.concat([
+    Buffer.from("a5010203262001215820", "hex"), Buffer.from(jwk.x!, "base64url"),
+    Buffer.from("225820", "hex"), Buffer.from(jwk.y!, "base64url"),
+  ]);
+  const authData = Buffer.concat([sha256("web.test"), Buffer.from([flags, 0, 0, 0, 0]), Buffer.alloc(16), Buffer.from([0, 16]), id, cose]);
+  const attestationObject = Buffer.concat([
+    Buffer.from("a363666d74646e6f6e656761747453746d74a0686175746844617461", "hex"), Buffer.from([0x58, authData.length]), authData,
+  ]);
+  const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: options.json.challenge, origin }));
+  const response = {
+    id: id.toString("base64url"), rawId: id.toString("base64url"), type: "public-key", clientExtensionResults: {},
+    response: { clientDataJSON: clientDataJSON.toString("base64url"), attestationObject: attestationObject.toString("base64url"), transports: ["internal"] },
+  };
+  const result = await call("POST", "/auth/passkeys/register", { response, name: "Test key" }, { token });
+  if (result.status === 201) passkeys.set(email, { id, key: privateKey, counter: 0 });
+  return result;
+}
+
+async function assertion(email: string, token: string, { origin = "http://web.test" } = {}) {
+  const passkey = passkeys.get(email)!;
+  const { challenge } = (await call("POST", "/auth/passkeys/authenticate/options", undefined, { token })).json;
+  const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge, origin }));
+  const authenticatorData = Buffer.concat([sha256("web.test"), Buffer.from([0x05, 0, 0, 0, ++passkey.counter])]);
+  const signature = crypto.sign("sha256", Buffer.concat([authenticatorData, sha256(clientDataJSON)]), passkey.key);
+  const id = passkey.id.toString("base64url");
+  return {
+    response: {
+      id, rawId: id, type: "public-key", clientExtensionResults: {},
+      response: { clientDataJSON: clientDataJSON.toString("base64url"), authenticatorData: authenticatorData.toString("base64url"), signature: signature.toString("base64url") },
+    },
+  };
+}
+
+/** Password, then passkey (created on first use), as staff and admins sign in. */
+async function staffLogin(email: string, password = PASSWORD): Promise<string> {
+  const { token } = await login(email, password);
+  const result = passkeys.has(email)
+    ? await call("POST", "/auth/passkeys/authenticate", await assertion(email, token), { token })
+    : await register(email, token);
+  assert.ok(result.status < 300, `passkey step failed: ${JSON.stringify(result.json)}`);
+  return result.json.accessToken;
+}
+
 async function admin() {
   const email = mail(`admin${crypto.randomBytes(3).toString("hex")}`);
   await db.prisma.user.create({
     data: { email, role: "platform_admin", passwordHash: await db.hashPassword(PASSWORD), emailVerifiedAt: new Date() },
   });
-  return (await login(email)).token;
+  return staffLogin(email);
 }
 
 /** Registers, confirms and approves an institution through the public API. */
@@ -161,12 +214,12 @@ async function institution(name: string) {
   const early = await call("POST", `/admin/institutions/${id}/approve`, undefined, { token: adminToken });
   assert.equal(early.status, 409, "cannot be approved before the staff mailbox is confirmed");
   await call("POST", "/auth/verify-email", { token: await linkToken(email) });
-  const { token } = await login(email);
+  const token = await staffLogin(email);
   const { record } = (await call("GET", "/issuer/domain", undefined, { token })).json;
   txt.set(record.name, record.value);
   assert.equal((await call("POST", "/issuer/domain/verify", undefined, { token })).status, 200);
   assert.equal((await call("POST", `/admin/institutions/${id}/approve`, undefined, { token: adminToken })).status, 200);
-  return { id, name: `${name} ${run}`, token };
+  return { id, name: `${name} ${run}`, domain, email, token };
 }
 
 function upload(token: string, issuer: string, file = PNG, extra: Record<string, string> = {}) {
@@ -361,7 +414,7 @@ test("an institution cannot be approved until its domain is proved", async () =>
   const domain = `proof-${run}.edu`;
   const reg = await call("POST", "/auth/register-institution", { institutionName: "Proof", domain, email: `it@${domain}`, password: PASSWORD });
   await call("POST", "/auth/verify-email", { token: await linkToken(`it@${domain}`) });
-  const { token } = await login(`it@${domain}`);
+  const token = await staffLogin(`it@${domain}`);
   const check = async () => (await call("POST", "/issuer/domain/verify", undefined, { token })).status;
   const approve = async () => call("POST", `/admin/institutions/${reg.json.issuer.id}/approve`, undefined, { token: await admin() });
   const { record } = (await call("GET", "/issuer/domain", undefined, { token })).json;
@@ -385,6 +438,131 @@ test("an institution cannot be approved until its domain is proved", async () =>
 
   const c = await candidate("nodomain");
   assert.equal((await call("GET", "/issuer/domain", undefined, { token: c.token })).status, 403);
+});
+
+test("staff and admins get nothing with only a password", async () => {
+  const uni = await institution("mfa");
+  const { token, json } = await login(uni.email);
+  assert.equal(json.user.needsPasskey, "verify");
+  const blocked = await call("GET", "/issuer/credentials", undefined, { token });
+  assert.deepEqual([blocked.status, blocked.json.code], [403, "passkey_required"]);
+  assert.equal((await call("GET", "/auth/passkeys", undefined, { token })).status, 403);
+  assert.equal((await register(uni.email, token)).status, 403, "the password alone cannot add another passkey");
+
+  const good = await assertion(uni.email, token);
+  const used = await call("POST", "/auth/passkeys/authenticate", good, { token });
+  assert.equal(used.status, 200);
+  assert.equal(used.json.user.needsPasskey, null);
+  assert.equal((await call("GET", "/issuer/credentials", undefined, { token: used.json.accessToken })).status, 200);
+  // The cookie carries the finished sign-in, so a page reload keeps it.
+  assert.equal((await call("POST", "/auth/refresh", undefined, { cookie: used.cookie, origin: "http://web.test" })).json.user.needsPasskey, null);
+
+  const second = (await login(uni.email)).token;
+  assert.equal((await call("POST", "/auth/passkeys/authenticate", good, { token: second })).status, 400, "an old answer cannot be replayed");
+  const phished = await assertion(uni.email, second, { origin: "http://web.test.evil.example" });
+  assert.equal((await call("POST", "/auth/passkeys/authenticate", phished, { token: second })).status, 401, "another site's answer is refused");
+  const other = await institution("mfa2");
+  const theirs = (await login(other.email)).token;
+  passkeys.set("swap", passkeys.get(uni.email)!);
+  assert.equal((await call("POST", "/auth/passkeys/authenticate", await assertion("swap", theirs), { token: theirs })).status, 401, "someone else's passkey is refused");
+});
+
+test("a passkey needs a confirmed email and a real user check", async () => {
+  const email = `it@unconfirmed-${run}.edu`;
+  await call("POST", "/auth/register-institution", { institutionName: "U", domain: `unconfirmed-${run}.edu`, email, password: PASSWORD });
+  const { token } = await login(email);
+  assert.equal((await register(email, token)).status, 403);
+  await call("POST", "/auth/verify-email", { token: await linkToken(email) });
+  assert.equal((await register(email, token, { flags: 0x41 })).status, 400, "a touch without PIN or biometrics is not enough");
+  assert.equal((await register(email, token, { origin: "http://evil.example" })).status, 400);
+  assert.equal((await register(email, token)).status, 201);
+
+  const c = await candidate("nopasskey");
+  assert.equal((await register(c.email, c.token)).status, 403);
+});
+
+test("recovery codes work once, and the last passkey cannot be removed", async () => {
+  const email = mail("recover");
+  await db.prisma.user.create({ data: { email, role: "platform_admin", passwordHash: await db.hashPassword(PASSWORD), emailVerifiedAt: new Date() } });
+  const first = await register(email, (await login(email)).token);
+  const [code] = first.json.recoveryCodes;
+  assert.equal(first.json.recoveryCodes.length, 8);
+
+  const recover = async (value: string) => call("POST", "/auth/passkeys/recover", { code: value }, { token: (await login(email)).token });
+  assert.equal((await recover("00000-00000-00000-00000")).status, 401);
+  const ok = await recover(code);
+  assert.equal(ok.status, 200);
+  assert.equal((await recover(code)).status, 401);
+
+  const token = ok.json.accessToken;
+  const list = (await call("GET", "/auth/passkeys", undefined, { token })).json;
+  assert.equal(list.recoveryCodesLeft, 7);
+  assert.equal((await call("DELETE", `/auth/passkeys/${list.passkeys[0].id}`, undefined, { token })).status, 409);
+  const added = await register(email, token);
+  assert.equal(added.json.recoveryCodes, undefined, "adding a second passkey keeps the codes");
+  assert.equal((await call("DELETE", `/auth/passkeys/${list.passkeys[0].id}`, undefined, { token: added.json.accessToken })).status, 200);
+});
+
+test("owners invite and remove colleagues, staff cannot", async () => {
+  const uni = await institution("team");
+  const email = `clerk@dept.${uni.domain}`;
+  const invite = (to: string, token = uni.token, role = "staff") => call("POST", "/issuer/team/invites", { email: to, role }, { token });
+  assert.equal((await invite("clerk@elsewhere.example")).status, 400);
+  assert.equal((await invite(`clerk@not${uni.domain}`)).status, 400);
+  assert.equal((await invite(uni.email)).status, 409);
+  assert.equal((await invite(email)).status, 201);
+  const oldLink = await linkToken(email);
+  assert.equal((await invite(email)).status, 201);
+  const link = await linkToken(email);
+  const accept = (token: string) => call("POST", "/auth/accept-invite", { token, password: PASSWORD });
+  assert.equal((await accept(oldLink)).status, 400, "a new invitation replaces the old one");
+  assert.equal((await accept(link)).status, 200);
+  assert.equal((await accept(link)).status, 400);
+
+  const clerk = await staffLogin(email);
+  assert.equal((await call("GET", "/issuer/credentials", undefined, { token: clerk })).status, 200);
+  assert.equal((await invite(`x@${uni.domain}`, clerk)).status, 403);
+  const { members } = (await call("GET", "/issuer/team", undefined, { token: clerk })).json;
+  const owner = members.find((m: any) => m.role === "owner");
+  const clerkRow = members.find((m: any) => m.email === email);
+  assert.equal((await call("DELETE", `/issuer/team/members/${owner.id}`, undefined, { token: clerk })).status, 403);
+  assert.equal((await call("DELETE", `/issuer/team/members/${owner.id}`, undefined, { token: uni.token })).status, 409, "an owner always remains");
+  const rival = await institution("rival");
+  assert.equal((await call("DELETE", `/issuer/team/members/${clerkRow.id}`, undefined, { token: rival.token })).status, 404);
+
+  assert.equal((await call("DELETE", `/issuer/team/members/${clerkRow.id}`, undefined, { token: uni.token })).status, 200);
+  assert.equal((await call("GET", "/issuer/credentials", undefined, { token: clerk })).status, 403, "access ends at once");
+
+  // Inviting them back is the way out when someone loses every passkey.
+  assert.equal((await invite(email)).status, 201);
+  assert.equal((await accept(await linkToken(email))).status, 200);
+  assert.equal((await login(email)).json.user.needsPasskey, "setup");
+});
+
+test("an unproved application does not block the real institution", async () => {
+  const domain = `wanted-${run}.edu`;
+  const apply = async (who: string) => {
+    const email = `${who}@${domain}`;
+    const reg = await call("POST", "/auth/register-institution", { institutionName: who, domain, email, password: PASSWORD });
+    if (reg.status !== 201) return { status: reg.status, token: "" };
+    await call("POST", "/auth/verify-email", { token: await linkToken(email) });
+    return { status: 201, token: await staffLogin(email), id: reg.json.issuer.id };
+  };
+  const squatter = await apply("student");
+  const real = await apply("registrar");
+  assert.equal(real.status, 201);
+  const prove = async (token: string) => {
+    const { record } = (await call("GET", "/issuer/domain", undefined, { token })).json;
+    txt.set(record.name, record.value);
+    return (await call("POST", "/issuer/domain/verify", undefined, { token })).status;
+  };
+  assert.equal(await prove(real.token), 200);
+  assert.equal(await prove(squatter.token), 409, "one proved institution per domain");
+  assert.equal((await apply("late")).status, 409);
+
+  await call("POST", `/admin/institutions/${real.id}/reject`, undefined, { token: await admin() });
+  assert.equal(await prove(real.token), 409, "a rejected application cannot take the domain back");
+  assert.equal((await apply("again")).status, 201, "rejecting frees the domain");
 });
 
 test("registering someone else's address does not capture their credentials", async () => {
