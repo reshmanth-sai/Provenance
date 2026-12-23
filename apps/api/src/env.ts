@@ -18,6 +18,20 @@ const schema = z
     // "console" prints emails, including sign-in links, to the log. Fine locally; production must choose explicitly.
     SMTP_URL: isProd ? z.string('is not set (use "console" to print emails to the log)') : z.string().default("console"),
     MAIL_FROM: z.string().default("Provenance <no-reply@localhost>"),
+    STORAGE_DIR: z.string().optional(),
+    S3_BUCKET: z.string().optional(),
+    S3_ENDPOINT: z.url().optional(),
+    S3_REGION: z.string().default("auto"),
+    S3_ACCESS_KEY_ID: z.string().optional(),
+    S3_SECRET_ACCESS_KEY: z.string().optional(),
+  })
+  .refine((e) => !e.S3_BUCKET || (e.S3_ENDPOINT && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY), {
+    path: ["S3_BUCKET"],
+    message: "also needs S3_ENDPOINT, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY",
+  })
+  .refine((e) => !isProd || e.S3_BUCKET || e.STORAGE_DIR, {
+    path: ["S3_BUCKET"],
+    message: "is not set. Without it, set STORAGE_DIR to a persistent volume, or uploads are lost on every deploy",
   })
   .refine((e) => e.JWT_SECRET !== e.JWT_REFRESH_SECRET, {
     path: ["JWT_REFRESH_SECRET"],

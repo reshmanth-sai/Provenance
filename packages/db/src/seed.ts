@@ -351,6 +351,7 @@ async function main() {
       originalMimeType: "application/pdf",
       rawFileHash: sha256Buffer(doc1Content),
       canonicalContentHash: sha256("canonical-alex-bs"),
+      analysisStatus: "done",
       uploadedAt: new Date("2026-02-10T09:00:00Z"),
     },
   });
@@ -365,6 +366,7 @@ async function main() {
       originalMimeType: "application/pdf",
       rawFileHash: sha256Buffer(doc2Content),
       canonicalContentHash: sha256("canonical-clara-cert"),
+      analysisStatus: "done",
       uploadedAt: new Date("2026-03-01T11:00:00Z"),
     },
   });

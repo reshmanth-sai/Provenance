@@ -2,11 +2,11 @@ import { Router, Request, Response } from "express";
 import multer from "multer";
 import { rateLimit } from "express-rate-limit";
 import { prisma } from "@provenance/db";
-import { validateBody } from "../lib/http.js";
+import { sendError, validateBody } from "../lib/http.js";
 import { selfUploadBody } from "../lib/schemas.js";
 import { authenticateToken, requireRole } from "../middleware/auth.js";
-import { validateAndStoreFile } from "../services/file-storage.js";
-import { runDocumentAnalysisPipeline } from "../services/analysis-pipeline.js";
+import { deleteObject, InvalidFileError, validateAndStoreFile } from "../services/file-storage.js";
+import { wakeAnalysisQueue } from "../services/analysis-queue.js";
 import { recordSecurityEvent } from "../services/security-logger.js";
 
 const router = Router();
@@ -77,7 +77,8 @@ router.post(
       let validatedFile;
       try {
         validatedFile = await validateAndStoreFile(req.file.buffer, req.file.originalname);
-      } catch (validationErr: any) {
+      } catch (validationErr) {
+        if (!(validationErr instanceof InvalidFileError)) throw validationErr;
         recordSecurityEvent({
           req,
           action: "malicious_upload_rejected",
@@ -91,7 +92,7 @@ router.post(
             reason: validationErr.message,
           },
         });
-        res.status(400).json({ error: validationErr.message || "Invalid file content" });
+        res.status(400).json({ error: validationErr.message });
         return;
       }
 
@@ -99,91 +100,50 @@ router.post(
       const matchedIssuer = await prisma.issuer.findFirst({
         where: {
           OR: [
-            { name: { equals: claimedIssuerName.trim(), mode: "insensitive" } },
-            { domain: { equals: claimedIssuerName.trim(), mode: "insensitive" } },
+            { name: { equals: claimedIssuerName, mode: "insensitive" } },
+            { domain: { equals: claimedIssuerName, mode: "insensitive" } },
           ],
           status: "approved",
         },
       });
 
       const issuerId = matchedIssuer ? matchedIssuer.id : null;
-      // Create Document and Credential rows in database
-      const document = await prisma.document.create({
-        data: {
-          candidateId,
-          storageKey: validatedFile.storageKey,
-          originalMimeType: validatedFile.mimeType,
-          rawFileHash: validatedFile.rawFileHash,
-        },
-      });
-
-      const credential = await prisma.credential.create({
-        data: {
-          candidateId,
-          issuerId,
-          documentId: document.id,
-          source: "self_submitted",
-          status: "unverified",
-          credentialType: credentialType.trim(),
-          credentialTitle: credentialTitle.trim(),
-          claimedIssuerName: claimedIssuerName.trim(),
-          issueDate: parsedIssueDate,
-          certificateNumber: certificateNumber ? certificateNumber.trim() : null,
-        },
-      });
-
-      // Run 7-stage deterministic analysis pipeline
-      const pipelineResult = await runDocumentAnalysisPipeline({
-        file: validatedFile,
-        fileBuffer: req.file.buffer,
-        candidateName: profile.name,
-        candidateId,
-        documentId: document.id,
-        claimedIssuerName: claimedIssuerName.trim(),
-        credentialType: credentialType.trim(),
-        credentialTitle: credentialTitle.trim(),
-        issueDate: parsedIssueDate,
-        certificateNumber: certificateNumber ? certificateNumber.trim() : null,
-        issuerId,
-      });
-
-      // Update Document with pipeline analysis outputs
-      const updatedDocument = await prisma.document.update({
-        where: { id: document.id },
-        data: {
-          metadata: pipelineResult.metadata,
-          canonicalContentHash: pipelineResult.canonicalContentHash,
-          phash: pipelineResult.phash,
-          ocrText: pipelineResult.ocrText,
-          ocrConfidence: pipelineResult.ocrConfidence,
-        },
-      });
-
-      // Persist DocumentAnalysis rows (one per flag raised)
-      if (pipelineResult.analyses.length > 0) {
-        await prisma.documentAnalysis.createMany({
-          data: pipelineResult.analyses.map((sig) => ({
-            documentId: document.id,
-            signalType: sig.signalType,
-            signalValue: sig.signalValue,
-            severity: sig.severity,
-          })),
+      const { document, credential } = await prisma
+        .$transaction(async (tx) => {
+          const document = await tx.document.create({
+            data: {
+              candidateId,
+              storageKey: validatedFile.storageKey,
+              originalMimeType: validatedFile.mimeType,
+              rawFileHash: validatedFile.rawFileHash,
+            },
+          });
+          const credential = await tx.credential.create({
+            data: {
+              candidateId,
+              issuerId,
+              documentId: document.id,
+              source: "self_submitted",
+              status: "unverified",
+              credentialType,
+              credentialTitle,
+              claimedIssuerName,
+              issueDate: parsedIssueDate,
+              certificateNumber,
+            },
+          });
+          return { document, credential };
+        })
+        .catch(async (error) => {
+          await deleteObject(validatedFile.storageKey).catch(() => {});
+          throw error;
         });
-      }
 
-      const createdAnalyses = await prisma.documentAnalysis.findMany({
-        where: { documentId: document.id },
-      });
-
-      res.status(201).json({
-        document: updatedDocument,
-        credential,
-        analyses: createdAnalyses,
-        overallSeverity: pipelineResult.overallSeverity,
-      });
+      // The checks run in the background; the client polls GET /documents/:id for the result.
+      wakeAnalysisQueue();
+      res.status(201).json({ document, credential, analyses: [] });
     } catch (error) {
-      console.error("Self-upload pipeline error:", error);
-      res.status(500).json({ error: "Failed to process and analyze document" });
+      sendError(res, error, "Failed to store the document. Please try again.");
     }
   }
 );
@@ -280,6 +240,12 @@ router.post("/:id/request-verification", async (req: Request<{ id: string }>, re
 
     if (!credential) {
       res.status(404).json({ error: "Associated credential not found" });
+      return;
+    }
+
+    // Otherwise the reviewer would see no warnings and take that for a clean result.
+    if (document.analysisStatus === "queued" || document.analysisStatus === "processing") {
+      res.status(409).json({ error: "This document is still being checked. Try again in a moment." });
       return;
     }
 

@@ -37,6 +37,11 @@ services:
       SMTP_URL: ${SMTP_URL:?set SMTP_URL, or "console" to print emails to the log}
       MAIL_FROM: ${MAIL_FROM:-Provenance <no-reply@localhost>}
       STORAGE_DIR: /app/storage/uploads
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
       ISSUER_LOOKUP_ENABLED: ${ISSUER_LOOKUP_ENABLED:-true}
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
       SECURITY_ALERT_WEBHOOK_URL: ${SECURITY_ALERT_WEBHOOK_URL:-}

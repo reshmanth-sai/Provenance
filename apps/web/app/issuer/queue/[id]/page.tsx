@@ -34,6 +34,7 @@ interface VerificationRequestDetail {
     document?: {
       id: string;
       storageKey: string;
+      analysisStatus: string;
       originalMimeType: string;
       rawFileHash: string;
       analyses: Array<{
@@ -203,6 +204,7 @@ export default function VerificationDetailView() {
 
   const { credential, candidate, status } = request;
   const analyses = credential.document?.analyses || [];
+  const checksRan = !credential.document || credential.document.analysisStatus === "done";
   const hasWarnings = analyses.some((a) => a.severity === "review_recommended");
 
   return (
@@ -343,13 +345,17 @@ export default function VerificationDetailView() {
               </div>
 
               <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                hasWarnings ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"
+                hasWarnings || !checksRan ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"
               }`}>
-                {hasWarnings ? "Review Recommended" : "Low Concern"}
+                {!checksRan ? "Not Checked" : hasWarnings ? "Review Recommended" : "Low Concern"}
               </span>
             </div>
 
-            {analyses.length === 0 ? (
+            {!checksRan ? (
+              <p role="status" className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+                The automated checks did not run on this document, so there are no signals to show. That does not mean it is clean.
+              </p>
+            ) : analyses.length === 0 ? (
               <p className="text-xs text-gray-400 italic">No automated signals generated for this document.</p>
             ) : (
               <div className="space-y-3">

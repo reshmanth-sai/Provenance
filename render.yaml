@@ -26,6 +26,14 @@ services:
         sync: false # Neon pooled URL (host contains -pooler)
       - key: DATABASE_URL_UNPOOLED
         sync: false # Neon direct URL, used only by migrations
+      - key: S3_BUCKET # this host has no persistent disk, so uploads need a bucket
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
       - key: SMTP_URL
         sync: false # smtps://user:password@host:465
       - key: MAIL_FROM

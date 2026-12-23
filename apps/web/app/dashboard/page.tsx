@@ -19,17 +19,14 @@ import {
 
 interface CredentialItem {
   id: string;
-  source?: string;
   status: string;
-  credentialType?: string;
-  credentialTitle?: string;
-  type?: string;
-  title?: string;
-  institution?: string | null;
+  type: string;
+  title: string;
+  institution: string | null;
   issueDate: string | null;
-  certificateNumber?: string | null;
-  createdAt?: string;
-  documentId?: string | null;
+  documentId: string | null;
+  analysisStatus: string | null;
+  rejectionReason: string | null;
 }
 
 interface ProfileData {
@@ -46,40 +43,45 @@ export default function CandidateDashboard() {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [credentials, setCredentials] = useState<CredentialItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [requestingId, setRequestingId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
-      // 1. Fetch Profile
-      const profRes = await apiFetch("/candidate/profile");
-      let currentProfile: ProfileData | null = null;
-      if (profRes.ok) {
-        const pData = await profRes.json();
-        currentProfile = pData.profile;
-        setProfile(pData.profile);
-      }
-
-      // 2. Fetch Public Profile by username if available
-      if (currentProfile?.publicUsername) {
-        const pubRes = await apiFetch(`/u/${currentProfile.publicUsername}`);
-        if (pubRes.ok) {
-          const pubData = await pubRes.json();
-          const all = [
-            ...(pubData.credentials?.verified || []).map((c: any) => ({ ...c, status: "verified" })),
-            ...(pubData.credentials?.revoked || []).map((c: any) => ({ ...c, status: "revoked" })),
-            ...(pubData.credentials?.unconfirmed || []).map((c: any) => ({ ...c, status: c.status === "verification_requested" ? "pending" : "unverified" })),
-          ];
-          setCredentials(all);
-        }
-      }
+      const [profRes, credRes] = await Promise.all([apiFetch("/candidate/profile"), apiFetch("/candidate/credentials")]);
+      if (profRes.ok) setProfile((await profRes.json()).profile);
+      if (!credRes.ok) throw new Error(`HTTP ${credRes.status}`);
+      setCredentials((await credRes.json()).credentials);
+      setLoadError(false);
     } catch (err) {
       console.error("Dashboard data load error:", err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
   }, [apiFetch]);
 
+  const requestVerification = async (cred: CredentialItem) => {
+    setRequestingId(cred.id);
+    setActionMessage(null);
+    try {
+      const res = await apiFetch(`/documents/${cred.documentId}/request-verification`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok) setActionMessage(json.error);
+      else if (json.institutionInvite)
+        setActionMessage(`${cred.institution} is not on Provenance yet, so no one has been contacted. Your request is saved until they join.`);
+      else setActionMessage(`Sent to ${cred.institution} for review.`);
+      await loadData();
+    } catch {
+      setActionMessage("The request could not be sent. Please try again.");
+    } finally {
+      setRequestingId(null);
+    }
+  };
+
+  // Load once per signed-in user. apiFetch is a new function on every render, so depending on it would refetch in a loop.
+  const userId = user?.id;
   useEffect(() => {
     if (!isLoading && !user) {
       router.push("/login");
@@ -89,7 +91,8 @@ export default function CandidateDashboard() {
     if (user) {
       loadData();
     }
-  }, [user, isLoading, router, loadData]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, isLoading, router]);
 
   if (isLoading || loading) {
     return (
@@ -173,7 +176,17 @@ export default function CandidateDashboard() {
           <span className="text-xs text-gray-400">{credentials.length} entries</span>
         </div>
 
-        {credentials.length === 0 ? (
+        {actionMessage && (
+          <p role="status" className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900">{actionMessage}</p>
+        )}
+
+        {loadError ? (
+          <div role="alert" className="p-12 text-center space-y-3">
+            <AlertTriangle className="w-10 h-10 text-gray-300 mx-auto" />
+            <p className="text-xs text-gray-500">Your credentials could not be loaded.</p>
+            <button type="button" onClick={loadData} className="min-h-11 px-4 text-xs font-semibold text-accent underline">Try again</button>
+          </div>
+        ) : credentials.length === 0 ? (
           <div className="p-12 text-center space-y-3">
             <FileText className="w-10 h-10 text-gray-300 mx-auto" />
             <h3 className="text-sm font-bold text-gray-700">No credentials yet</h3>
@@ -200,7 +213,7 @@ export default function CandidateDashboard() {
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-700">
-                      {cred.credentialType || cred.type}
+                      {cred.type}
                     </span>
                     {cred.status === "verified" && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -220,6 +233,12 @@ export default function CandidateDashboard() {
                         <span>Pending Review</span>
                       </span>
                     )}
+                    {cred.status === "rejected" && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                        <XCircle className="w-3 h-3 text-rose-600" />
+                        <span>Not Confirmed</span>
+                      </span>
+                    )}
                     {cred.status === "unverified" && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
                         <span>Self-Submitted</span>
@@ -227,13 +246,16 @@ export default function CandidateDashboard() {
                     )}
                   </div>
 
-                  <h3 className="text-sm font-bold text-primary">{cred.credentialTitle || cred.title}</h3>
+                  <h3 className="text-sm font-bold text-primary">{cred.title}</h3>
                   <p className="text-xs text-gray-500">
                     {cred.institution || "Self-Submitted"}
                     {cred.issueDate && (
                       <span> • {new Date(cred.issueDate).toLocaleDateString(undefined, { year: "numeric", month: "short" })}</span>
                     )}
                   </p>
+                  {cred.rejectionReason && (
+                    <p className="text-xs text-rose-700">Reason from {cred.institution}: {cred.rejectionReason}</p>
+                  )}
                   {cred.status === "unverified" && (
                     <p className="text-[11px] text-gray-500 italic">
                       This reflects automated file checks only. It is not a verification — only {cred.institution || "the issuing institution"} confirming this credential makes it verified.
@@ -242,6 +264,17 @@ export default function CandidateDashboard() {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  {cred.documentId && (cred.status === "unverified" || cred.status === "rejected") && (
+                    <button
+                      type="button"
+                      onClick={() => requestVerification(cred)}
+                      disabled={requestingId !== null}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-accent hover:bg-accent-hover text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>{requestingId === cred.id ? "Sending…" : cred.status === "rejected" ? "Request again" : "Request verification"}</span>
+                    </button>
+                  )}
                   <Link
                     href={`/verify/${cred.id}`}
                     className="inline-flex items-center gap-1 px-3 py-1.5 bg-surface hover:bg-gray-100 text-gray-700 border border-gray-300 rounded-lg text-xs font-semibold transition-colors"

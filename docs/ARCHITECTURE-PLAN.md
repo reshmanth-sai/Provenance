@@ -393,8 +393,10 @@ Estimates assume one developer working with AI help, and are rough.
 - [x] **Accounts:** email confirmation, password reset, claim links for candidates who were issued a credential, server-side sessions, per-account sign-in throttling. Built on the existing auth instead of Better Auth: it needed no password migration and no rewrite of every protected route. Revisit when adding passkeys / 2FA.
 - [ ] **Staff security:** 2FA or passkeys for staff and admins, and staff invites.
 - [ ] **Domain proof:** DNS TXT verification for institutions, shown to the admin.
-- [ ] **Storage:** move files to object storage (S3-compatible, with the local folder as the offline stand-in).
-- [ ] **Background worker:** pg-boss with non-blocking OCR, preview images and email retries.
+- [x] **Storage:** any S3-compatible bucket when `S3_BUCKET` is set, a local folder otherwise. Files are only read through the API after an access check, so there are no signed links to leak.
+- [x] **Background analysis:** non-blocking, with three tries, crash recovery and clean shutdown. The `Document` table is the queue and the API process is the worker. This replaces pg-boss, which polls all the time and would keep Neon awake. Move it to its own process when analysis load slows the API down.
+- [x] **Email retries:** three tries, in memory. An email still being retried when the process stops is lost; the user can ask for another.
+- [ ] **Preview images** for documents, instead of the PDF iframe (needed for iPhones).
 - [ ] **API docs:** OpenAPI generated from the zod schemas.
 - [ ] **Schema:** enums, constraints and retention.
 - [ ] **Observability:** pino plus Sentry.

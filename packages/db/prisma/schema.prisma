@@ -100,11 +100,15 @@ model Document {
   c2paPresent          Boolean            @default(false)
   c2paManifest         Json?
   uploadedAt           DateTime           @default(now())
+  analysisStatus       String             @default("queued") // queued | processing | done | failed
+  analysisAttempts     Int                @default(0)
+  analysisStartedAt    DateTime?
   analyses             DocumentAnalysis[]
   credentials          Credential[]
   issuerLookups        IssuerLookup[]
 
   @@index([rawFileHash])
+  @@index([analysisStatus, uploadedAt])
 }
 
 model DocumentAnalysis {

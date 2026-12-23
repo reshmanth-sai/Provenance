@@ -13,7 +13,6 @@ import {
   hammingDistance,
   CredentialStructuredFields,
 } from "./hash-utils.js";
-import { ValidatedFile } from "./file-storage.js";
 import { extractTextFromPdf } from "./pdf-text-extractor.js";
 import { extractImageMetadata } from "./image-metadata.js";
 import { analyzePdfStructure } from "./pdf-structure.js";
@@ -162,7 +161,7 @@ async function runTesseractTsv(imagePath: string): Promise<{ text: string | null
 }
 
 export interface PipelineParams {
-  file: ValidatedFile;
+  file: { filePath: string; mimeType: string; rawFileHash: string };
   fileBuffer: Buffer;
   candidateName: string;
   candidateId?: string;
@@ -441,7 +440,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
 
   if (file.mimeType === "application/pdf") {
     try {
-      extractedText = extractTextFromPdf(file.filePath);
+      extractedText = await extractTextFromPdf(file.filePath);
     } catch (e) {
       console.warn("PDF text extraction error:", e);
     }

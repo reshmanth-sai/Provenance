@@ -8,7 +8,7 @@ import fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error("Set TEST_DATABASE_URL to a disposable Postgres database");
@@ -41,16 +41,19 @@ const mail = (name: string) => `${name}-${run}@example.com`;
 let base: string;
 let close: () => Promise<void>;
 let db: typeof import("@provenance/db");
+let queue: typeof import("../src/services/analysis-queue.js");
 let outbox: typeof import("../src/services/mailer.js").testOutbox;
 
 before(async () => {
   db = await import("@provenance/db");
   outbox = (await import("../src/services/mailer.js")).testOutbox;
+  queue = await import("../src/services/analysis-queue.js");
   const { default: app } = await import("../src/index.js");
   const server = (app as any).default ? (app as any).default.listen(0) : app.listen(0);
   await new Promise((r) => server.once("listening", r));
   base = `http://localhost:${(server.address() as AddressInfo).port}`;
   close = async () => {
+    await queue.stopAnalysisQueue();
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
     await db.prisma.$disconnect();
@@ -59,12 +62,17 @@ before(async () => {
 });
 after(() => close());
 
+// Each test is a different visitor, so the real per-IP limits stay on without adding up across tests.
+let ip = 0;
+beforeEach(() => void ip++);
+
 interface Opts { token?: string; cookie?: string; origin?: string; form?: FormData }
 
 async function call(method: string, route: string, body?: unknown, { token, cookie, origin, form }: Opts = {}) {
   const res = await fetch(base + route, {
     method,
     headers: {
+      "x-forwarded-for": `10.0.0.${ip}`,
       ...(body !== undefined && { "content-type": "application/json" }),
       ...(token && { authorization: `Bearer ${token}` }),
       ...(cookie && { cookie }),
@@ -140,6 +148,22 @@ function upload(token: string, issuer: string, file = PNG, extra: Record<string,
   return call("POST", "/documents/self-upload", undefined, { token, form });
 }
 
+/** Uploads and waits for the background checks. */
+async function uploadAndCheck(token: string, issuer: string) {
+  const { status, json } = await upload(token, issuer);
+  assert.equal(status, 201);
+  return checked(token, json.document.id);
+}
+
+async function checked(token: string, id: string) {
+  for (let i = 0; i < 200; i++) {
+    const { json } = await call("GET", `/documents/${id}`, undefined, { token });
+    if (["done", "failed"].includes(json.document.analysisStatus)) return json;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("analysis never finished");
+}
+
 const issue = (token: string, candidateEmail: string, title = "MSc") =>
   call("POST", "/issuer/credentials", { candidateEmail, credentialType: "Degree", credentialTitle: title }, { token });
 
@@ -210,7 +234,7 @@ test("upload, review, verify and revoke, with a chain that stays valid", async (
   assert.equal((await upload(c.token, uni.name, Buffer.alloc(11 * 1024 * 1024))).status, 413);
   assert.equal((await upload(c.token, uni.name, PNG, { issueDate: "nope" })).status, 400);
 
-  const doc = (await upload(c.token, uni.name)).json.document.id;
+  const doc = (await uploadAndCheck(c.token, uni.name)).document.id;
   assert.equal((await call("POST", `/documents/${doc}/request-verification`, undefined, { token: c.token })).status, 200);
   assert.equal((await call("POST", `/documents/${doc}/request-verification`, undefined, { token: c.token })).status, 409);
 
@@ -243,6 +267,65 @@ test("an unconfirmed candidate cannot request verification", async () => {
   const c = await candidate("gated", { verified: false });
   const doc = (await upload(c.token, uni.name)).json.document.id;
   assert.equal((await call("POST", `/documents/${doc}/request-verification`, undefined, { token: c.token })).status, 403);
+});
+
+test("the owner sees their uploads before confirming, and why one was rejected", async () => {
+  const uni = await institution("owner");
+  const c = await candidate("early", { verified: false });
+  const mine = async () => (await call("GET", "/candidate/credentials", undefined, { token: c.token })).json.credentials;
+  const { document } = await uploadAndCheck(c.token, uni.name);
+  assert.equal((await mine()).length, 1);
+
+  await call("POST", "/auth/verify-email", { token: c.verifyToken });
+  await call("POST", `/documents/${document.id}/request-verification`, undefined, { token: c.token });
+  const [request] = (await call("GET", "/issuer/verification-requests", undefined, { token: uni.token })).json.verificationRequests;
+  await call("POST", `/issuer/verification-requests/${request.id}/reject`, { rejectionReason: "Not in our records" }, { token: uni.token });
+  const [credential] = await mine();
+  assert.deepEqual([credential.status, credential.rejectionReason], ["rejected", "Not in our records"]);
+});
+
+test("a document is analysed once, and nobody can request review before that", async () => {
+  const uni = await institution("queue");
+  const c = await candidate("queued");
+  const { document } = await uploadAndCheck(c.token, uni.name);
+  const signals = () => db.prisma.documentAnalysis.count({ where: { documentId: document.id } });
+  const before = await signals();
+  assert.ok(before > 0);
+
+  await db.prisma.document.update({ where: { id: document.id }, data: { analysisStatus: "processing", analysisStartedAt: new Date() } });
+  assert.equal((await call("POST", `/documents/${document.id}/request-verification`, undefined, { token: c.token })).status, 409);
+  await queue.recoverAnalysisQueue(); // the lease is fresh, so another worker's job is left alone
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal((await db.prisma.document.findUniqueOrThrow({ where: { id: document.id } })).analysisStatus, "processing");
+
+  // The worker died: its lease has run out, so the job is taken over.
+  await db.prisma.documentAnalysis.deleteMany({ where: { documentId: document.id } });
+  await db.prisma.document.update({ where: { id: document.id }, data: { analysisStartedAt: new Date(Date.now() - 10 * 60 * 1000) } });
+  await queue.recoverAnalysisQueue();
+  assert.equal((await checked(c.token, document.id)).document.analysisStatus, "done");
+  assert.equal(await signals(), before);
+});
+
+test("a burst of uploads is analysed completely, each document once", async () => {
+  const uni = await institution("burst");
+  const c = await candidate("busy");
+  const results = await Promise.all(Array.from({ length: 8 }, () => uploadAndCheck(c.token, uni.name)));
+  for (const { document, analyses } of results) {
+    assert.deepEqual([document.analysisStatus, document.analysisAttempts], ["done", 1]);
+    assert.equal(new Set(analyses.map((a: any) => a.signalType)).size, analyses.length);
+  }
+});
+
+test("an analysis that keeps failing stops after three tries and does not block review", async () => {
+  const uni = await institution("fail");
+  const c = await candidate("unlucky");
+  const { document } = await uploadAndCheck(c.token, uni.name);
+  await (await import("../src/services/file-storage.js")).deleteObject(document.storageKey);
+  await db.prisma.document.update({ where: { id: document.id }, data: { analysisStatus: "queued", analysisAttempts: 0 } });
+  queue.wakeAnalysisQueue();
+  const result = (await checked(c.token, document.id)).document;
+  assert.deepEqual([result.analysisStatus, result.analysisAttempts], ["failed", 3]);
+  assert.equal((await call("POST", `/documents/${document.id}/request-verification`, undefined, { token: c.token })).status, 200);
 });
 
 test("registering someone else's address does not capture their credentials", async () => {

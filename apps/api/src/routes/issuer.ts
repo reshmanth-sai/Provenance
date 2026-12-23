@@ -1,4 +1,3 @@
-import fs from "fs";
 import crypto from "crypto";
 import { Router, Request, Response } from "express";
 import { prisma, hashPassword } from "@provenance/db";
@@ -7,7 +6,7 @@ import { HttpError, sendError, validateBody } from "../lib/http.js";
 import { issueCredentialBody, rejectBody, revokeBody } from "../lib/schemas.js";
 import { sendClaimEmail } from "../services/account.js";
 import { appendChainEvent, verifyChain, verifyEvents } from "../services/hash-chain.js";
-import { getDocumentFilePath } from "../services/file-storage.js";
+import { getObject } from "../services/file-storage.js";
 
 const router = Router();
 
@@ -49,10 +48,9 @@ router.get(
         return;
       }
 
-      const filePath = getDocumentFilePath(doc.storageKey);
-
-      if (!fs.existsSync(filePath)) {
-        res.status(404).json({ error: "Document file not found on storage disk" });
+      const file = await getObject(doc.storageKey);
+      if (!file) {
+        res.status(404).json({ error: "The document file is missing from storage" });
         return;
       }
 
@@ -61,8 +59,7 @@ router.get(
       res.setHeader("Content-Disposition", `inline; filename="${doc.storageKey}"`);
       res.setHeader("Cache-Control", "private, no-store");
 
-      const fileStream = fs.createReadStream(filePath);
-      fileStream.pipe(res);
+      res.send(file);
     } catch (error) {
       console.error("Error streaming verification request document:", error);
       res.status(500).json({ error: "Failed to stream document" });

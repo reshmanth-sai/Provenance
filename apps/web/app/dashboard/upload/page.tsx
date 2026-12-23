@@ -36,7 +36,7 @@ interface UploadResponse {
     storageKey: string;
     originalMimeType: string;
     rawFileHash: string;
-    phash: string | null;
+    analysisStatus: "queued" | "processing" | "done" | "failed";
   };
   analyses: SignalItem[];
   overallSeverity?: string;
@@ -71,6 +71,25 @@ export default function CandidateUploadPage() {
       router.push("/login");
     }
   }, [user, isLoading, router]);
+
+  // The checks run on the server in the background; ask for the result until there is one.
+  const documentId = uploadResult?.document.id;
+  const analysisStatus = uploadResult?.document.analysisStatus;
+  const checking = analysisStatus === "queued" || analysisStatus === "processing";
+  useEffect(() => {
+    if (!documentId || !checking) return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await apiFetch(`/documents/${documentId}`);
+        if (res.ok) setUploadResult(await res.json());
+      } catch {
+        // Offline for a moment: the next tick tries again.
+      }
+    }, 1500);
+    return () => clearInterval(timer);
+    // apiFetch is a new function on every render; restarting the timer for it would only delay the check.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentId, checking]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -117,6 +136,7 @@ export default function CandidateUploadPage() {
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
       setUploading(false);
+      window.scrollTo({ top: 0 }); // the result or error appears above the long form
     }
   };
 
@@ -301,7 +321,27 @@ export default function CandidateUploadPage() {
         /* Analysis Results View */
         <div className="space-y-6">
           {/* Severity Banner */}
-          {hasReviewRecommended ? (
+          {checking ? (
+            <div role="status" className="p-4 bg-blue-50 border border-blue-300 rounded-xl flex items-start gap-3 text-blue-900 shadow-sm">
+              <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin shrink-0 mt-0.5" />
+              <div>
+                <h4 className="text-sm font-bold">Checking your document</h4>
+                <p className="text-xs text-blue-700">
+                  Your file is saved. The automated checks usually take a few seconds. You can leave this page and find the document on your dashboard.
+                </p>
+              </div>
+            </div>
+          ) : analysisStatus === "failed" ? (
+            <div role="status" className="p-4 bg-blue-50 border border-blue-300 rounded-xl flex items-start gap-3 text-blue-900 shadow-sm">
+              <HelpCircle className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+              <div>
+                <h4 className="text-sm font-bold">The automated checks could not run</h4>
+                <p className="text-xs text-blue-700">
+                  Your file is saved and you can still request verification. The institution will see that it was not checked automatically.
+                </p>
+              </div>
+            </div>
+          ) : hasReviewRecommended ? (
             <div className="p-4 bg-amber-50 border border-amber-300 rounded-xl flex items-start gap-3 text-amber-900 shadow-sm">
               <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
               <div className="space-y-1.5 flex-1">
@@ -349,6 +389,7 @@ export default function CandidateUploadPage() {
           )}
 
           {/* Extracted Signals Breakdown */}
+          {analysisStatus === "done" && (
           <div className="p-6 sm:p-8 bg-surface-card rounded-2xl border border-gray-200 shadow-sm space-y-6">
             <div className="space-y-1">
               <h2 className="text-lg font-bold text-primary flex items-center gap-2">
@@ -414,6 +455,8 @@ export default function CandidateUploadPage() {
             </div>
           </div>
 
+          )}
+
           {/* Action Row */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-6 bg-surface-card rounded-2xl border border-gray-200 shadow-sm">
             <div className="space-y-0.5 text-center sm:text-left">
@@ -434,7 +477,7 @@ export default function CandidateUploadPage() {
             ) : (
               <button
                 onClick={handleRequestVerification}
-                disabled={requestingVerification}
+                disabled={checking || requestingVerification}
                 className="px-5 py-2.5 bg-accent hover:bg-accent-hover text-white text-xs font-bold rounded-xl shadow-sm transition-colors flex items-center gap-2 disabled:opacity-50 whitespace-nowrap"
               >
                 {requestingVerification ? (

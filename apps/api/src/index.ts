@@ -11,6 +11,7 @@ import documentRoutes from "./routes/documents.js";
 import adminRoutes from "./routes/admin.js";
 import issuerRoutes from "./routes/issuer.js";
 import publicRoutes from "./routes/public.js";
+import { startAnalysisQueue, stopAnalysisQueue } from "./services/analysis-queue.js";
 import { recordSecurityEvent } from "./services/security-logger.js";
 import { checkRasterizerAvailability } from "./services/pdf-rasterizer.js";
 
@@ -130,15 +131,25 @@ app.use((err: any, _req: Request, res: Response, _next: express.NextFunction) =>
 
 // Tests import the app and pick their own port.
 if (require.main === module) {
-  app.listen(env.PORT, (err) => {
+  const server = app.listen(env.PORT, (err) => {
     if (err) throw err; // Express 5 reports listen failures (e.g. port in use) here
     console.log(`API server running on port ${env.PORT}`);
+    startAnalysisQueue();
     const rast = checkRasterizerAvailability();
     if (!rast.available) {
       console.warn("[WARN] No PDF rasterizer found (neither 'pdftoppm' nor 'sips' is in PATH). PDF visual analysis and OCR fallback will fail.");
     } else {
       console.log(`[INFO] PDF rasterization engine active: ${rast.engine}`);
     }
+  });
+
+  // On deploy: finish open requests and running analyses, but leave before the host kills us (usually 30 s).
+  // Anything unfinished is picked up again after the restart.
+  process.once("SIGTERM", async () => {
+    setTimeout(() => process.exit(0), 25_000).unref();
+    await Promise.all([new Promise((resolve) => server.close(resolve)), stopAnalysisQueue()]);
+    await prisma.$disconnect();
+    process.exit(0);
   });
 }
 

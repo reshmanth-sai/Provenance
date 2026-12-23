@@ -15,7 +15,7 @@ const transport = env.SMTP_URL === "console" ? null : nodemailer.createTransport
 /**
  * Sends in the background: a slow or broken mail server must not fail or slow the request,
  * and response time must not reveal whether an address has an account.
- * shortcut: a failed send is only logged and the user must ask again; the Phase 1 job queue adds retries.
+ * shortcut: retries live in memory, so a restart mid-retry loses the mail and the user must ask again.
  */
 export function sendMail(mail: Mail): void {
   if (env.NODE_ENV === "test") {
@@ -26,5 +26,14 @@ export function sendMail(mail: Mail): void {
     console.log(`[MAIL] To: ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n`);
     return;
   }
-  transport.sendMail({ from: env.MAIL_FROM, ...mail }).catch((err) => console.error(`[MAIL] Failed: ${mail.subject}:`, err.message));
+  void deliver(mail);
+}
+
+async function deliver(mail: Mail, attempt = 1): Promise<void> {
+  try {
+    await transport!.sendMail({ from: env.MAIL_FROM, ...mail });
+  } catch (err) {
+    console.error(`[MAIL] Attempt ${attempt}/3 failed: ${mail.subject}:`, (err as Error).message);
+    if (attempt < 3) setTimeout(() => void deliver(mail, attempt + 1), attempt * 30_000).unref();
+  }
 }

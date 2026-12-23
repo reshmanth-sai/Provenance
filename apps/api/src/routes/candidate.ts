@@ -29,6 +29,36 @@ router.get("/profile", async (req: Request, res: Response): Promise<void> => {
   }
 });
 
+// GET /candidate/credentials: everything the owner has, including what the public profile hides
+router.get("/credentials", async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rows = await prisma.credential.findMany({
+      where: { candidateId: req.user!.id },
+      orderBy: { createdAt: "desc" },
+      include: {
+        issuer: { select: { name: true } },
+        document: { select: { analysisStatus: true } },
+        verificationRequests: { orderBy: { requestedAt: "desc" }, take: 1, select: { rejectionReason: true } },
+      },
+    });
+    res.status(200).json({
+      credentials: rows.map((c) => ({
+        id: c.id,
+        status: c.status,
+        type: c.credentialType,
+        title: c.credentialTitle,
+        institution: c.issuer?.name ?? c.claimedIssuerName,
+        issueDate: c.issueDate,
+        documentId: c.documentId,
+        analysisStatus: c.document?.analysisStatus ?? null,
+        rejectionReason: c.status === "rejected" ? (c.verificationRequests[0]?.rejectionReason ?? null) : null,
+      })),
+    });
+  } catch (error) {
+    sendError(res, error, "Failed to fetch your credentials");
+  }
+});
+
 // PUT /candidate/profile (upsert)
 router.put("/profile", validateBody(profileBody), async (req: Request, res: Response): Promise<void> => {
   try {
