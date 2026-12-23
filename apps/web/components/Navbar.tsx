@@ -7,7 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import ThemeToggle from "./ThemeToggle";
 import {
   Shield, Search, LogOut, User as UserIcon, PlusCircle, LayoutDashboard, Menu, X,
-  Inbox, FilePlus2, Users, Link2, Building2, ScrollText, type LucideIcon,
+  Inbox, FilePlus2, Users, Globe, Link2, Building2, ScrollText, type LucideIcon,
 } from "lucide-react";
 
 type NavLink = { href: string; label: string; Icon: LucideIcon };
@@ -23,6 +23,7 @@ const ROLE_LINKS: Record<string, NavLink[]> = {
     { href: "/issuer/issue", label: "Issue", Icon: FilePlus2 },
     { href: "/issuer/credentials", label: "Roster", Icon: Users },
     { href: "/issuer/chain", label: "Chain", Icon: Link2 },
+    { href: "/issuer/domain", label: "Domain", Icon: Globe },
   ],
   platform_admin: [
     { href: "/admin", label: "Overview", Icon: LayoutDashboard },
@@ -70,7 +71,7 @@ export default function Navbar() {
           </Link>
 
           {/* Cryptographic Node Status Pill */}
-          <div className="hidden lg:flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 text-[11px] font-mono text-slate-600 dark:text-slate-400">
+          <div className="hidden xl:flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 text-[11px] font-mono text-slate-600 dark:text-slate-400">
             <span className="w-1.5 h-1.5 rounded-full bg-phosphor animate-pulse" />
             <span>SHA-256 hash chain</span>
           </div>

@@ -24,6 +24,7 @@ interface InstitutionItem {
   approvedBy: string | null;
   approvedAt: string | null;
   createdAt: string;
+  domainVerifiedAt: string | null;
   members?: Array<{
     role: string;
     user: {
@@ -255,6 +256,12 @@ export default function AdminInstitutionsPage() {
                       Domain: <span className="text-accent font-semibold">{inst.domain}</span> • ID: {inst.id}
                     </p>
 
+                    <p className={`text-[11px] ${inst.domainVerifiedAt ? "text-emerald-700" : "text-amber-700"}`}>
+                      {inst.domainVerifiedAt
+                        ? `Control of the domain proved by DNS on ${new Date(inst.domainVerifiedAt).toLocaleDateString()}`
+                        : "Control of the domain not proved"}
+                    </p>
+
                     {inst.members && inst.members.length > 0 && (
                       <p className="text-[11px] text-gray-400 flex items-center gap-1 pt-0.5">
                         <Users className="w-3 h-3" />
@@ -273,7 +280,7 @@ export default function AdminInstitutionsPage() {
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => handleApprove(inst.id, inst.name)}
-                        disabled={processingId === inst.id}
+                        disabled={processingId === inst.id || !inst.domainVerifiedAt}
                         className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition-colors flex items-center gap-1 disabled:opacity-50"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />

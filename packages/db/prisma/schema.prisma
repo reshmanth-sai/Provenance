@@ -69,6 +69,8 @@ model Issuer {
   approvedBy       String?
   approver         User?                 @relation("IssuerApprover", fields: [approvedBy], references: [id], onDelete: SetNull)
   approvedAt       DateTime?
+  domainToken      String                @default(uuid()) // published in a DNS TXT record to prove control of the domain
+  domainVerifiedAt DateTime?
   createdAt        DateTime              @default(now())
   members          IssuerUser[]
   credentials      Credential[]

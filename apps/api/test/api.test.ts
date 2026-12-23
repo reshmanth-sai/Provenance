@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import dgram from "node:dgram";
 import fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -38,6 +39,27 @@ const PNG = Buffer.from(
 const run = crypto.randomBytes(4).toString("hex"); // unique data per run, so the database can be reused
 const mail = (name: string) => `${name}-${run}@example.com`;
 
+/** A tiny DNS server for TXT lookups, so the real resolver code runs without touching the internet. */
+const txt = new Map<string, string>();
+const dns = dgram.createSocket("udp4");
+dns.on("message", (query, from) => {
+  const labels: string[] = [];
+  let at = 12;
+  while (query[at]) {
+    labels.push(query.toString("latin1", at + 1, at + 1 + query[at]));
+    at += query[at] + 1;
+  }
+  const value = txt.get(labels.join(".").toLowerCase());
+  const code = value === undefined ? 3 : value === "SERVFAIL" ? 2 : 0;
+  const parts = [Buffer.from([query[0], query[1], 0x81, 0x80 | code, 0, 1, 0, code ? 0 : 1, 0, 0, 0, 0]), query.subarray(12, at + 5)];
+  if (value && !code) {
+    // Split in two chunks, as long records are.
+    const data = Buffer.concat([value.slice(0, 10), value.slice(10)].flatMap((c) => [Buffer.from([c.length]), Buffer.from(c)]));
+    parts.push(Buffer.from([0xc0, 12, 0, 16, 0, 1, 0, 0, 0, 0, 0, data.length]), data);
+  }
+  dns.send(Buffer.concat(parts), from.port, from.address);
+});
+
 let base: string;
 let close: () => Promise<void>;
 let db: typeof import("@provenance/db");
@@ -45,6 +67,8 @@ let queue: typeof import("../src/services/analysis-queue.js");
 let outbox: typeof import("../src/services/mailer.js").testOutbox;
 
 before(async () => {
+  await new Promise<void>((r) => dns.bind(0, "127.0.0.1", r));
+  process.env.DNS_SERVER = `127.0.0.1:${dns.address().port}`;
   db = await import("@provenance/db");
   outbox = (await import("../src/services/mailer.js")).testOutbox;
   queue = await import("../src/services/analysis-queue.js");
@@ -56,6 +80,7 @@ before(async () => {
     await queue.stopAnalysisQueue();
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
+    dns.close();
     await db.prisma.$disconnect();
     fs.rmSync(uploads, { recursive: true });
   };
@@ -136,8 +161,12 @@ async function institution(name: string) {
   const early = await call("POST", `/admin/institutions/${id}/approve`, undefined, { token: adminToken });
   assert.equal(early.status, 409, "cannot be approved before the staff mailbox is confirmed");
   await call("POST", "/auth/verify-email", { token: await linkToken(email) });
+  const { token } = await login(email);
+  const { record } = (await call("GET", "/issuer/domain", undefined, { token })).json;
+  txt.set(record.name, record.value);
+  assert.equal((await call("POST", "/issuer/domain/verify", undefined, { token })).status, 200);
   assert.equal((await call("POST", `/admin/institutions/${id}/approve`, undefined, { token: adminToken })).status, 200);
-  return { id, name: `${name} ${run}`, token: (await login(email)).token };
+  return { id, name: `${name} ${run}`, token };
 }
 
 function upload(token: string, issuer: string, file = PNG, extra: Record<string, string> = {}) {
@@ -326,6 +355,36 @@ test("an analysis that keeps failing stops after three tries and does not block 
   const result = (await checked(c.token, document.id)).document;
   assert.deepEqual([result.analysisStatus, result.analysisAttempts], ["failed", 3]);
   assert.equal((await call("POST", `/documents/${document.id}/request-verification`, undefined, { token: c.token })).status, 200);
+});
+
+test("an institution cannot be approved until its domain is proved", async () => {
+  const domain = `proof-${run}.edu`;
+  const reg = await call("POST", "/auth/register-institution", { institutionName: "Proof", domain, email: `it@${domain}`, password: PASSWORD });
+  await call("POST", "/auth/verify-email", { token: await linkToken(`it@${domain}`) });
+  const { token } = await login(`it@${domain}`);
+  const check = async () => (await call("POST", "/issuer/domain/verify", undefined, { token })).status;
+  const approve = async () => call("POST", `/admin/institutions/${reg.json.issuer.id}/approve`, undefined, { token: await admin() });
+  const { record } = (await call("GET", "/issuer/domain", undefined, { token })).json;
+  assert.equal(record.name, `_provenance.${domain}`);
+
+  assert.equal(await check(), 409, "no record");
+  txt.set(record.name, "provenance-verify=someone-elses-token");
+  assert.equal(await check(), 409, "wrong value");
+  txt.set(record.name, "SERVFAIL");
+  assert.equal(await check(), 503, "a DNS fault is not reported as a missing record");
+  const refused = await approve();
+  assert.equal(refused.status, 409);
+  assert.match(refused.json.error, /proved control/);
+
+  txt.set(record.name, record.value);
+  assert.equal(await check(), 200);
+  assert.equal(await check(), 200, "checking again is harmless");
+  assert.equal(await db.prisma.auditLog.count({ where: { action: "verify_domain", targetId: reg.json.issuer.id } }), 1);
+  assert.equal((await call("GET", "/issuer/credentials", undefined, { token })).status, 403, "the proof alone gives no access");
+  assert.equal((await approve()).status, 200);
+
+  const c = await candidate("nodomain");
+  assert.equal((await call("GET", "/issuer/domain", undefined, { token: c.token })).status, 403);
 });
 
 test("registering someone else's address does not capture their credentials", async () => {

@@ -83,6 +83,11 @@ router.post("/institutions/:id/approve", async (req: Request<{ id: string }>, re
       return;
     }
 
+    if (!existing.domainVerifiedAt) {
+      res.status(409).json({ error: `Nobody has proved control of ${existing.domain} yet` });
+      return;
+    }
+
     const [, updatedIssuer] = await prisma.$transaction([
       // Conditional on pending so two admins clicking at once cannot both act.
       prisma.issuer.updateMany({

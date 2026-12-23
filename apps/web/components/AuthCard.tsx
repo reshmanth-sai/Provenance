@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import { useAuth } from "../context/AuthContext";
 import { AlertCircle, CheckCircle2, ShieldCheck } from "lucide-react";
 
 export const inputClass =
@@ -21,6 +22,7 @@ export default function AuthCard({
   success?: string | null;
   children?: React.ReactNode;
 }) {
+  const { user } = useAuth();
   return (
     <div className="max-w-md mx-auto my-12 p-8 bg-surface-card rounded-2xl border border-gray-200 shadow-sm space-y-6">
       <div className="text-center space-y-2">
@@ -46,11 +48,13 @@ export default function AuthCard({
         children
       )}
 
-      <div className="text-center text-xs text-gray-500 pt-2 border-t border-gray-100">
-        <Link href="/login" className="text-accent font-semibold hover:underline">
-          Go to sign in
-        </Link>
-      </div>
+      {!user && (
+        <div className="text-center text-xs text-gray-500 pt-2 border-t border-gray-100">
+          <Link href="/login" className="text-accent font-semibold hover:underline">
+            Go to sign in
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

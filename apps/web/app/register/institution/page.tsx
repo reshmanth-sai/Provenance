@@ -101,7 +101,7 @@ export default function RegisterInstitutionPage() {
           <div className="space-y-1">
             <h3 className="text-base font-bold text-emerald-900">Institution Application Submitted</h3>
             <p className="text-xs text-emerald-700 max-w-sm mx-auto leading-relaxed">
-              Your application for <strong>{institutionName}</strong> ({domain}) has been recorded. <strong>Open the link we sent to {email} to confirm your address.</strong> An administrator can approve the institution only after that.
+              Your application for <strong>{institutionName}</strong> ({domain}) has been recorded. <strong>Open the link we sent to {email} to confirm your address.</strong> Then sign in to prove you control {domain}. An administrator can approve the institution only after both.
             </p>
           </div>
           <div className="pt-2 flex justify-center gap-3">

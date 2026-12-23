@@ -62,8 +62,10 @@ export default function VerificationQueuePage() {
 
     if (user?.role === "issuer_staff") {
       apiFetch("/issuer/verification-requests")
-        .then((res) => (res.ok ? res.json() : null))
+        .then((res) => res.json())
         .then((data) => {
+          // Not approved yet: the domain proof is the next step.
+          if (data?.institutionStatus) router.replace("/issuer/domain");
           if (data?.verificationRequests) {
             setRequests(data.verificationRequests);
           }

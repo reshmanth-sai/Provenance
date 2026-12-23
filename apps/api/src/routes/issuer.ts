@@ -1,11 +1,12 @@
 import crypto from "crypto";
 import { Router, Request, Response } from "express";
-import { prisma, hashPassword } from "@provenance/db";
+import { prisma, hashPassword, type Issuer } from "@provenance/db";
 import { authenticateToken, requireRole, requireApprovedIssuer } from "../middleware/auth.js";
 import { HttpError, sendError, validateBody } from "../lib/http.js";
 import { issueCredentialBody, rejectBody, revokeBody } from "../lib/schemas.js";
 import { sendClaimEmail } from "../services/account.js";
 import { appendChainEvent, verifyChain, verifyEvents } from "../services/hash-chain.js";
+import { domainRecord, hasDomainRecord } from "../services/domain-proof.js";
 import { getObject } from "../services/file-storage.js";
 
 const router = Router();
@@ -66,6 +67,58 @@ router.get(
     }
   }
 );
+
+const domainProof = (issuer: Issuer) => ({
+  institution: issuer.name,
+  domain: issuer.domain,
+  status: issuer.status,
+  verifiedAt: issuer.domainVerifiedAt,
+  record: domainRecord(issuer),
+});
+
+async function ownIssuer(userId: string): Promise<Issuer> {
+  const link = await prisma.issuerUser.findFirst({ where: { userId }, include: { issuer: true } });
+  if (!link) throw new HttpError(403, "No institution is linked to this account");
+  return link.issuer;
+}
+
+/** The domain proof comes before approval, so these two routes also serve institutions still waiting for it. */
+router.get("/domain", authenticateToken, requireRole("issuer_staff"), async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.status(200).json(domainProof(await ownIssuer(req.user!.id)));
+  } catch (error) {
+    sendError(res, error, "Failed to load the domain proof");
+  }
+});
+
+router.post("/domain/verify", authenticateToken, requireRole("issuer_staff"), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const issuer = await ownIssuer(req.user!.id);
+    if (!issuer.domainVerifiedAt) {
+      const found = await hasDomainRecord(issuer).catch((error) => {
+        console.error(`[DOMAIN] lookup for ${issuer.domain} failed:`, error.message);
+        throw new HttpError(503, "DNS did not answer properly. Please try again in a few minutes.");
+      });
+      if (!found) {
+        throw new HttpError(409, "The record was not found, or its value is different. New records can take a few hours to appear.");
+      }
+      issuer.domainVerifiedAt = new Date();
+      await prisma.$transaction(async (tx) => {
+        const { count } = await tx.issuer.updateMany({
+          where: { id: issuer.id, domainVerifiedAt: null },
+          data: { domainVerifiedAt: issuer.domainVerifiedAt },
+        });
+        if (count === 0) return;
+        await tx.auditLog.create({
+          data: { actorId: req.user!.id, action: "verify_domain", targetType: "Issuer", targetId: issuer.id, metadata: { domain: issuer.domain } },
+        });
+      });
+    }
+    res.status(200).json(domainProof(issuer));
+  } catch (error) {
+    sendError(res, error, "Failed to check the domain");
+  }
+});
 
 // All following routes strictly require standard Authorization: Bearer <token> header
 router.use(authenticateToken, requireRole("issuer_staff"), requireApprovedIssuer);
