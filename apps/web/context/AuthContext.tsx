@@ -114,6 +114,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    // Whoever uses this browser next must not see this person's notifications.
+    navigator.serviceWorker?.getRegistration().then((r) => r?.pushManager?.getSubscription()).then((sub) => sub?.unsubscribe()).catch(() => {});
     try {
       await fetch(`${API_BASE}/auth/logout`, {
         method: "POST",

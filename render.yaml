@@ -40,6 +40,10 @@ services:
         sync: false # optional
       - key: SMTP_URL
         sync: false # smtps://user:password@host:465
+      - key: VAPID_PUBLIC_KEY
+        sync: false # both optional, from: npx web-push generate-vapid-keys
+      - key: VAPID_PRIVATE_KEY
+        sync: false
       - key: MAIL_FROM
         sync: false
       - key: JWT_SECRET

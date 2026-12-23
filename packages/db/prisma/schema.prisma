@@ -19,6 +19,7 @@ model User {
   emailTokens       EmailToken[]
   passkeys          Passkey[]
   recoveryCodes     RecoveryCode[]
+  pushDevices       PushDevice[]
   profile           CandidateProfile?
   documents         Document[]
   credentials       Credential[]
@@ -83,6 +84,17 @@ model StaffInvite {
 }
 
 /// Single-use emailed link. Only the SHA-256 of the token is stored.
+model PushDevice {
+  endpoint  String   @id // a secret address at the browser maker's push service
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
 model EmailToken {
   tokenHash String            @id
   userId    String

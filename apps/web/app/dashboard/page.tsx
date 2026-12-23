@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "../../context/AuthContext";
+import NotifyDevice from "../../components/NotifyDevice";
 import ShareLink from "../../components/ShareLink";
 import { send } from "../../lib/passkey";
 import { CredentialStatus, Empty, Mark, Notice, Page, Waiting, issued, s, useLoad } from "../../components/register";
@@ -103,6 +104,7 @@ export default function CandidateDashboard() {
           ))}
         </ul>
       )}
+      {list && user && <NotifyDevice email={user.email} />}
     </Page>
   );
 }

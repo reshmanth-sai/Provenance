@@ -5,6 +5,7 @@ import { authenticateToken, requireRole, requireApprovedIssuer } from "../middle
 import { HttpError, sendError, validateBody } from "../lib/http.js";
 import { approveBody, issueCredentialBody, rejectBody, revokeBody } from "../lib/schemas.js";
 import { sendClaimEmail } from "../services/account.js";
+import { tellGraduate } from "../services/notify.js";
 import { appendChainEvent, verifyChain, verifyEvents } from "../services/hash-chain.js";
 import { recordName } from "../services/holder.js";
 import teamRoutes from "./team.js";
@@ -276,6 +277,7 @@ router.post("/verification-requests/:id/approve", validateBody(approveBody), asy
       return { credential, verificationRequest, chainEvent };
     });
 
+    tellGraduate(result.credential.candidateId, "confirmed", req.issuer!.name, result.credential);
     res.status(200).json({
       message: "Verification request approved and recorded to tamper-evident hash chain",
       ...result,
@@ -317,6 +319,7 @@ router.post("/verification-requests/:id/reject", validateBody(rejectBody), async
       return { credential, verificationRequest };
     });
 
+    tellGraduate(result.credential.candidateId, "refused", req.issuer!.name, result.credential, rejectionReason);
     res.status(200).json({ message: "Verification request rejected", ...result });
   } catch (error) {
     sendError(res, error, "Failed to reject verification request");
@@ -360,6 +363,7 @@ router.post("/credentials", validateBody(issueCredentialBody), async (req: Reque
         await tx.user.update({ where: { id: candidate.id }, data: { passwordHash: placeholderHash } });
         await tx.session.deleteMany({ where: { userId: candidate.id } });
         await tx.emailToken.deleteMany({ where: { userId: candidate.id } });
+        await tx.pushDevice.deleteMany({ where: { userId: candidate.id } });
         // Showing the name is the owner's choice, not the choice of whoever registered first.
         await tx.candidateProfile.updateMany({ where: { userId: candidate.id }, data: { showName: false } });
       }
@@ -395,7 +399,7 @@ router.post("/credentials", validateBody(issueCredentialBody), async (req: Reque
     if (!candidate.emailVerifiedAt) {
       // The credential is already on the chain, so a mail problem must not report failure.
       await sendClaimEmail(candidate, req.issuer!.name, credentialTitle).catch((e) => log.error("Claim email error:", e));
-    }
+    } else tellGraduate(candidate.id, "issued", req.issuer!.name, credential);
 
     res.status(201).json({
       message: "Credential directly issued and committed to hash chain",
@@ -438,6 +442,8 @@ router.post("/credentials/:id/revoke", validateBody(revokeBody), async (req: Req
       return { credential, chainEvent };
     });
 
+    // The reason is the institution's own note, so the graduate is not sent it.
+    tellGraduate(result.credential.candidateId, "withdrawn", req.issuer!.name, result.credential);
     res.status(200).json({ message: "Credential revoked and recorded to hash chain", ...result });
   } catch (error) {
     sendError(res, error, "Failed to revoke credential");

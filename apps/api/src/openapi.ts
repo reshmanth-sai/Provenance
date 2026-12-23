@@ -45,6 +45,8 @@ const SUMMARIES: Record<string, string> = {
   "GET /candidate/profile": "Your profile",
   "PUT /candidate/profile": "Create or update your profile",
   "GET /candidate/credentials": "Your credentials, including rejected ones",
+  "GET /candidate/push": "The key a browser needs to receive notifications, or null when they are off",
+  "PUT /candidate/push": "Notify this browser when an institution decides",
   "POST /documents/self-upload": "Upload a document as a credential. Checks run in the background",
   "GET /documents": "Your documents",
   "GET /documents/{id}": "One document and its check results",

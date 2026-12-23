@@ -20,6 +20,9 @@ const schema = z
     MAIL_FROM: z.string().default("Provenance <no-reply@localhost>"),
     // Shared with the web app, so its lookups count against each visitor. Unset, they all share one limit.
     WEB_SERVER_KEY: secret.optional(),
+    // Notifications on graduates' devices. Unset turns them off; emails still go out. Make a pair with: npx web-push generate-vapid-keys
+    VAPID_PUBLIC_KEY: z.string().regex(/^[\w-]{87}$/, "is not a VAPID public key").optional(),
+    VAPID_PRIVATE_KEY: z.string().regex(/^[\w-]{43}$/, "is not a VAPID private key").optional(),
     // Only for the domain-proof lookup. Unset uses the system resolver.
     DNS_SERVER: z.string().optional(),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error", "silent"]).optional(),
@@ -36,6 +39,10 @@ const schema = z
   .refine((e) => !e.S3_BUCKET || (e.S3_ENDPOINT && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY), {
     path: ["S3_BUCKET"],
     message: "also needs S3_ENDPOINT, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY",
+  })
+  .refine((e) => !e.VAPID_PUBLIC_KEY === !e.VAPID_PRIVATE_KEY, {
+    path: ["VAPID_PUBLIC_KEY"],
+    message: "and VAPID_PRIVATE_KEY must be set together",
   })
   .refine((e) => !isProd || e.S3_BUCKET || e.STORAGE_DIR, {
     path: ["S3_BUCKET"],

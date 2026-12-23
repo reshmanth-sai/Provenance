@@ -82,6 +82,19 @@ export const profileBody = z.object({
   showName: z.boolean("showName must be true or false").optional(),
 });
 
+// The server posts to this address, so only the browser makers' own push services are allowed.
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|([\w-]+\.)+push\.apple\.com|([\w-]+\.)+push\.services\.mozilla\.com|([\w-]+\.)+notify\.windows\.com)$/;
+export const pushBody = z.object({
+  endpoint: z.string("The device address is not valid").max(1000).refine((v) => {
+    const url = URL.canParse(v) ? new URL(v) : null;
+    return url?.protocol === "https:" && !url.port && !url.username && PUSH_HOSTS.test(url.hostname);
+  }, "This browser's push service is not supported"),
+  keys: z.object({
+    p256dh: z.string().regex(/^[\w-]{87}=?$/, "The device key is not valid"),
+    auth: z.string().regex(/^[\w-]{22}(==)?$/, "The device key is not valid"),
+  }, "The device key is not valid"),
+});
+
 export const selfUploadBody = z.object({ claimedIssuerName: text("claimedIssuerName", 200), ...credentialFields });
 const holderName = text("The graduate's name", 200);
 export const issueCredentialBody = z.object({ candidateEmail: email, holderName, ...credentialFields });

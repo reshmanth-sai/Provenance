@@ -257,6 +257,7 @@ router.post("/reset-password", validateBody(resetPasswordBody), async (req: Requ
       const userId = await consumeToken(tx, req.body.token, "reset_password");
       if (!userId) throw new HttpError(400, "This link has expired or was already used. Request a new one.");
       await tx.session.deleteMany({ where: { userId } });
+      await tx.pushDevice.deleteMany({ where: { userId } });
       const { emailVerifiedAt } = await tx.user.findUniqueOrThrow({ where: { id: userId } });
       return tx.user.update({ where: { id: userId }, data: { passwordHash, emailVerifiedAt: emailVerifiedAt ?? new Date() } });
     });

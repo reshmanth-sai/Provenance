@@ -7,3 +7,12 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
   if (e.request.mode === "navigate") e.respondWith(fetch(e.request).catch(() => caches.match(OFFLINE)));
 });
+
+self.addEventListener("push", (e) => {
+  const { title, body, url, tag } = e.data.json();
+  e.waitUntil(self.registration.showNotification(title, { body, tag, icon: "/icon-192.png", data: url }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.openWindow(e.notification.data));
+});

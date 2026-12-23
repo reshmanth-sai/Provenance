@@ -4,20 +4,26 @@
  */
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
 import dgram from "node:dgram";
 import fs from "node:fs";
+import https from "node:https";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { PDFDocument } from "pdf-lib";
+import { generateVAPIDKeys } from "web-push";
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error("Set TEST_DATABASE_URL to a disposable Postgres database");
 if (!["localhost", "127.0.0.1"].includes(new URL(url).hostname)) throw new Error("Refusing to test against a non-local database");
 
 const uploads = fs.mkdtempSync(path.join(os.tmpdir(), "provenance-test-"));
+const vapid = generateVAPIDKeys();
 Object.assign(process.env, {
+  VAPID_PUBLIC_KEY: vapid.publicKey,
+  VAPID_PRIVATE_KEY: vapid.privateKey,
   NODE_ENV: "test",
   TZ: "America/Los_Angeles", // west of UTC, where a date read in local time falls on the day before
   DATABASE_URL: url,
@@ -427,6 +433,103 @@ test("the web server's lookups count against each visitor, and nobody else can p
   const key = "w".repeat(40);
   assert.deepEqual([await from("10.9.0.1", key), await from("10.9.0.1", key), await from("10.9.0.2", key)], ["29", "28", "29"]);
   assert.deepEqual([await from("10.9.0.3", "wrong"), await from("10.9.0.4", "wrong"), await from("not-an-address", key)], ["29", "28", "27"]);
+});
+
+/** Opens an encrypted push message the way a browser does (RFC 8291), to prove a real one could. */
+function openPush(body: Buffer, device: crypto.ECDH, auth: Buffer) {
+  const hkdf = (key: Buffer, salt: Buffer, info: Buffer | string, size: number) => Buffer.from(crypto.hkdfSync("sha256", key, salt, info, size));
+  const salt = body.subarray(0, 16);
+  const sender = body.subarray(21, 21 + body[20]);
+  const data = body.subarray(21 + body[20]);
+  const secret = hkdf(device.computeSecret(sender), auth, Buffer.concat([Buffer.from("WebPush: info\0"), device.getPublicKey(), sender]), 32);
+  const open = crypto.createDecipheriv("aes-128-gcm", hkdf(secret, salt, "Content-Encoding: aes128gcm\0", 16), hkdf(secret, salt, "Content-Encoding: nonce\0", 12));
+  open.setAuthTag(data.subarray(-16));
+  const text = Buffer.concat([open.update(data.subarray(0, -16)), open.final()]);
+  return JSON.parse(text.subarray(0, text.lastIndexOf(2)).toString());
+}
+
+test("a graduate hears about every decision by email and on their device", async () => {
+  const uni = await institution("news");
+  const c = await candidate("news");
+  const save = (endpoint: string, token = c.token) => call("PUT", "/candidate/push", { endpoint, keys: { p256dh: device.getPublicKey("base64url"), auth: auth.toString("base64url") } }, { token });
+  const until = async <T>(look: () => T | undefined | Promise<T | undefined>): Promise<T> => {
+    for (let i = 0; i < 100; i++) {
+      const found = await look();
+      if (found) return found;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error("nothing arrived");
+  };
+  const email = () => until(() => {
+    const at = outbox.findIndex((m) => m.to === c.email);
+    return at < 0 ? undefined : outbox.splice(at, 1)[0];
+  });
+  const device = crypto.createECDH("prime256v1");
+  device.generateKeys();
+  const auth = crypto.randomBytes(16);
+
+  assert.equal((await call("GET", "/candidate/push", undefined, { token: c.token })).json.publicKey, vapid.publicKey);
+  for (const bad of ["https://localhost/x", "http://fcm.googleapis.com/x", "https://fcm.googleapis.com.evil.example/x", "https://fcm.googleapis.com:8443/x", "https://169.254.169.254/x", "nope"]) {
+    assert.equal((await save(bad)).status, 400, bad);
+  }
+  assert.equal((await save("https://fcm.googleapis.com/fcm/send/x", uni.token)).status, 403);
+
+  // A push service of our own. The API refuses such an address, so it goes straight into the database.
+  const at = (file: string) => path.join(uploads, file);
+  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-keyout", at("k.pem"), "-out", at("c.pem")], { stdio: "ignore" });
+  const received: Buffer[] = [];
+  let answer = 201;
+  const service = https.createServer({ key: fs.readFileSync(at("k.pem")), cert: fs.readFileSync(at("c.pem")) }, async (req, res) => {
+    received.push(Buffer.concat(await req.toArray()));
+    res.writeHead(answer).end();
+  }).listen(0);
+  await new Promise((r) => service.once("listening", r));
+  const endpoint = `https://localhost:${(service.address() as AddressInfo).port}/device`;
+  const user = await db.prisma.user.findUniqueOrThrow({ where: { email: c.email } });
+  await db.prisma.pushDevice.create({ data: { endpoint, userId: user.id, p256dh: device.getPublicKey("base64url"), auth: auth.toString("base64url") } });
+  const pushed = async () => openPush(await until(() => received.shift()), device, auth);
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // our own certificate, only for this test
+
+  try {
+    const ask = async () => {
+      const { document } = await uploadAndCheck(c.token, uni.name);
+      await call("POST", `/documents/${document.id}/request-verification`, undefined, { token: c.token });
+      const { verificationRequests } = (await call("GET", "/issuer/verification-requests", undefined, { token: uni.token })).json;
+      return verificationRequests.find((r: { status: string }) => r.status === "pending");
+    };
+    const first = await ask();
+    await call("POST", `/issuer/verification-requests/${first.id}/reject`, { rejectionReason: "Not in our records" }, { token: uni.token });
+    assert.match((await email()).text, /did not confirm "BSc"[^]*Not in our records[^]*web\.test\/dashboard/);
+    const refused = await pushed();
+    assert.equal(refused.url, "/dashboard");
+    assert.doesNotMatch(JSON.stringify(refused), /BSc|not confirm|records/, "a lock screen does not announce a refusal");
+
+    const second = await ask();
+    await call("POST", `/issuer/verification-requests/${second.id}/approve`, { holderName: "Asha Rao" }, { token: uni.token });
+    assert.match((await email()).subject, /confirmed your request/);
+    assert.deepEqual(await pushed(), { title: `${uni.name} confirmed your request`, body: "BSc", url: `/verify/${second.credential.id}`, tag: second.credential.id });
+
+    await call("POST", `/issuer/credentials/${second.credential.id}/revoke`, { reason: "private note" }, { token: uni.token });
+    const withdrawn = await email();
+    assert.match(withdrawn.text, /withdrew "BSc"/);
+    assert.doesNotMatch(withdrawn.text, /private note/);
+    await pushed();
+
+    answer = 410; // the browser unsubscribed
+    await issue(uni.token, c.email, "MSc");
+    assert.match((await email()).subject, /issued you a credential/);
+    await until(async () => (await db.prisma.pushDevice.count({ where: { userId: user.id } })) === 0 || undefined);
+  } finally {
+    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+    service.closeAllConnections();
+    service.close();
+  }
+
+  for (let i = 0; i < 12; i++) assert.equal((await save(`https://fcm.googleapis.com/fcm/send/${run}-${i}`)).status, 200);
+  assert.equal(await db.prisma.pushDevice.count({ where: { userId: user.id } }), 10, "only the newest ten are kept");
+  await call("POST", "/auth/forgot-password", { email: c.email });
+  await call("POST", "/auth/reset-password", { token: await linkToken(c.email), password: "Brand-New-Pass-2" });
+  assert.equal(await db.prisma.pushDevice.count({ where: { userId: user.id } }), 0, "a password reset cuts off other devices");
 });
 
 test("a document is analysed once, and nobody can request review before that", async () => {

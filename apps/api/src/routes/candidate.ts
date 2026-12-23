@@ -1,7 +1,8 @@
 import { Router, Request, Response } from "express";
 import { prisma } from "@provenance/db";
 import { sendError, validateBody } from "../lib/http.js";
-import { profileBody } from "../lib/schemas.js";
+import { env } from "../env.js";
+import { profileBody, pushBody } from "../lib/schemas.js";
 import { authenticateToken, requireRole } from "../middleware/auth.js";
 import { log } from "../lib/log.js";
 
@@ -102,6 +103,29 @@ router.put("/profile", validateBody(profileBody), async (req: Request, res: Resp
     res.status(200).json({ profile });
   } catch (error) {
     sendError(res, error, "Failed to save candidate profile");
+  }
+});
+
+const MAX_DEVICES = 10;
+
+// GET /candidate/push: the key a browser needs to subscribe, or null if this server sends no notifications
+router.get("/push", (_req: Request, res: Response) => {
+  res.status(200).json({ publicKey: env.VAPID_PUBLIC_KEY ?? null });
+});
+
+// PUT /candidate/push: notify this browser. To stop, the browser unsubscribes and the next send clears it out here.
+router.put("/push", validateBody(pushBody), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const { endpoint, keys } = req.body;
+    const data = { userId, p256dh: keys.p256dh, auth: keys.auth };
+    // A browser has one address, so if someone else signs in here it moves to them.
+    await prisma.pushDevice.upsert({ where: { endpoint }, create: { endpoint, ...data }, update: data });
+    const old = await prisma.pushDevice.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, skip: MAX_DEVICES, select: { endpoint: true } });
+    if (old.length) await prisma.pushDevice.deleteMany({ where: { endpoint: { in: old.map((d) => d.endpoint) } } });
+    res.status(200).json({ message: "This device will be notified" });
+  } catch (error) {
+    sendError(res, error, "Failed to turn on notifications");
   }
 });
 
