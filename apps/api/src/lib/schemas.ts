@@ -79,9 +79,12 @@ export const profileBody = z.object({
     (v) => !v || (URL.canParse(v) && /^https?:$/.test(new URL(v).protocol)),
     "Avatar URL must be a valid http or https address"
   ),
+  showName: z.boolean("showName must be true or false").optional(),
 });
 
 export const selfUploadBody = z.object({ claimedIssuerName: text("claimedIssuerName", 200), ...credentialFields });
-export const issueCredentialBody = z.object({ candidateEmail: email, ...credentialFields });
+const holderName = text("The graduate's name", 200);
+export const issueCredentialBody = z.object({ candidateEmail: email, holderName, ...credentialFields });
+export const approveBody = z.object({ holderName });
 export const rejectBody = z.object({ rejectionReason: text("A rejection reason", 1000) });
 export const revokeBody = z.object({ reason: optionalText("Reason", 1000) });

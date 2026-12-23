@@ -23,6 +23,7 @@ interface Request {
     credentialTitle: string;
     issueDate: string | null;
     certificateNumber: string | null;
+    holderName: string | null;
     document?: ViewerDocument & { analysisStatus: string; analyses: Check[] };
   };
   candidate: { email: string; profile?: { name: string; publicUsername: string } | null };
@@ -81,7 +82,8 @@ export default function ReviewPage() {
           )}
 
           <dl className={s.facts}>
-            <div><dt>Name</dt><dd>{candidate.profile ? <Link href={`/u/${candidate.profile.publicUsername}`} target="_blank">{name}</Link> : name}</dd></div>
+            {credential.holderName && <div><dt>Name on your records</dt><dd>{credential.holderName}</dd></div>}
+            <div><dt>{credential.holderName ? "Name they use here" : "Name they gave"}</dt><dd>{candidate.profile ? <Link href={`/u/${candidate.profile.publicUsername}`} target="_blank">{name}</Link> : name}</dd></div>
             <div><dt>Email</dt><dd>{candidate.email}</dd></div>
             <div><dt>Kind</dt><dd>{KINDS.find(([v]) => v === credential.credentialType)?.[1] ?? credential.credentialType}</dd></div>
             <div><dt>Awarded</dt><dd>{credential.issueDate ? issued(credential.issueDate) : "Not given"}</dd></div>
@@ -105,8 +107,10 @@ export default function ReviewPage() {
       </div>
 
       {asking === "approve" && (
-        <Ask title="Confirm this degree?" action="Confirm it" onConfirm={decide("approve")} onClose={() => setAsking(null)}>
-          This adds a permanent entry to your record saying you awarded {credential.credentialTitle} to {name}. You can withdraw it later, but both entries stay.
+        <Ask title="Confirm this degree?" action="Confirm it" reason="Name on your records" suggest={candidate.profile?.name}
+          hint="They typed this name themselves. Check it against your own records and correct it if you need to."
+          onConfirm={(holderName) => decide("approve", { holderName })()} onClose={() => setAsking(null)}>
+          This adds a permanent entry to your record saying you awarded {credential.credentialTitle} to the person named below. You can withdraw it later, but both entries stay.
         </Ask>
       )}
       {asking === "reject" && (

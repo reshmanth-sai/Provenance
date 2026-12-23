@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:a11y": "node test/a11y.mjs"
   },
   "dependencies": {
     "@sentry/browser": "^11.29.0",
@@ -22,6 +23,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.19",
+    "axe-core": "^4.14.1",
     "playwright": "^1.62.1",
     "postcss": "^8.5.35",
     "tailwindcss": "^3.4.6",

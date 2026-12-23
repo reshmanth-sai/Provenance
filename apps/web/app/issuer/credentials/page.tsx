@@ -12,9 +12,10 @@ interface Credential {
   credentialTitle: string;
   issueDate: string | null;
   certificateNumber: string | null;
+  holderName: string | null;
   candidate?: { email: string; profile?: { name: string } | null };
 }
-const holder = (c: Credential) => c.candidate?.profile?.name ?? c.candidate?.email ?? "Unknown holder";
+const holder = (c: Credential) => c.holderName ?? c.candidate?.profile?.name ?? c.candidate?.email ?? "Unknown holder";
 
 export default function CredentialRosterPage() {
   const { apiFetch } = useAuth();

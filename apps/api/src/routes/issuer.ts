@@ -3,9 +3,10 @@ import { Router, Request, Response } from "express";
 import { prisma, hashPassword, type Issuer } from "@provenance/db";
 import { authenticateToken, requireRole, requireApprovedIssuer } from "../middleware/auth.js";
 import { HttpError, sendError, validateBody } from "../lib/http.js";
-import { issueCredentialBody, rejectBody, revokeBody } from "../lib/schemas.js";
+import { approveBody, issueCredentialBody, rejectBody, revokeBody } from "../lib/schemas.js";
 import { sendClaimEmail } from "../services/account.js";
 import { appendChainEvent, verifyChain, verifyEvents } from "../services/hash-chain.js";
+import { recordName } from "../services/holder.js";
 import teamRoutes from "./team.js";
 import { domainRecord, hasDomainRecord } from "../services/domain-proof.js";
 import { getObject } from "../services/file-storage.js";
@@ -227,13 +228,15 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
 
 /**
  * POST /issuer/verification-requests/:id/approve
+ * The reviewer supplies the name on their own records: a graduate can edit their profile name.
  * In one transaction: claim the pending request, mark the credential verified, append the chain event.
  * A double click or two reviewers at once can only ever approve once.
  */
-router.post("/verification-requests/:id/approve", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+router.post("/verification-requests/:id/approve", validateBody(approveBody), async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   const { id } = req.params;
   const issuerId = req.issuer!.id;
   const actorUserId = req.user!.id;
+  const holder = recordName(req.body.holderName);
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -249,7 +252,7 @@ router.post("/verification-requests/:id/approve", async (req: Request<{ id: stri
       // Only a credential still awaiting review moves; a revoked one must never come back.
       const moved = await tx.credential.updateMany({
         where: { id: verificationRequest.credentialId, status: "pending" },
-        data: { status: "verified" },
+        data: { status: "verified", ...holder.row },
       });
       if (moved.count === 0) {
         throw new HttpError(409, "The credential is no longer awaiting review");
@@ -260,6 +263,7 @@ router.post("/verification-requests/:id/approve", async (req: Request<{ id: stri
         credentialId: credential.id,
         issuerId,
         candidateId: credential.candidateId,
+        holderHash: holder.holderHash,
         credentialType: credential.credentialType,
         credentialTitle: credential.credentialTitle,
         issueDate: credential.issueDate ? credential.issueDate.toISOString() : null,
@@ -324,7 +328,8 @@ router.post("/verification-requests/:id/reject", validateBody(rejectBody), async
  * Issues a new credential directly from the institution, appending an 'issued' chain event.
  */
 router.post("/credentials", validateBody(issueCredentialBody), async (req: Request, res: Response): Promise<void> => {
-  const { candidateEmail: cleanEmail, credentialType, credentialTitle, certificateNumber } = req.body;
+  const { candidateEmail: cleanEmail, credentialType, credentialTitle, certificateNumber, holderName } = req.body;
+  const holder = recordName(holderName);
   const parsedIssueDate: Date = req.body.issueDate ?? new Date();
   const issuerId = req.issuer!.id;
   const actorUserId = req.user!.id;
@@ -346,7 +351,7 @@ router.post("/credentials", validateBody(issueCredentialBody), async (req: Reque
           data: {
             userId: candidate.id,
             publicUsername: `candidate_${candidate.id.substring(0, 8)}`,
-            name: cleanEmail.split("@")[0],
+            name: holderName,
           },
         });
       } else if (!candidate.emailVerifiedAt) {
@@ -355,6 +360,8 @@ router.post("/credentials", validateBody(issueCredentialBody), async (req: Reque
         await tx.user.update({ where: { id: candidate.id }, data: { passwordHash: placeholderHash } });
         await tx.session.deleteMany({ where: { userId: candidate.id } });
         await tx.emailToken.deleteMany({ where: { userId: candidate.id } });
+        // Showing the name is the owner's choice, not the choice of whoever registered first.
+        await tx.candidateProfile.updateMany({ where: { userId: candidate.id }, data: { showName: false } });
       }
 
       const credential = await tx.credential.create({
@@ -367,12 +374,14 @@ router.post("/credentials", validateBody(issueCredentialBody), async (req: Reque
           credentialTitle,
           issueDate: parsedIssueDate,
           certificateNumber,
+          ...holder.row,
         },
       });
       const chainEvent = await appendChainEvent(tx, issuerId, credential.id, "issued", {
         credentialId: credential.id,
         issuerId,
         candidateId: candidate.id,
+        holderHash: holder.holderHash,
         credentialType: credential.credentialType,
         credentialTitle: credential.credentialTitle,
         issueDate: parsedIssueDate.toISOString(),

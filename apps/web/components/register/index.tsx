@@ -138,14 +138,14 @@ export function Field({ id, label, hint, children }: { id: string; label: string
 
 export const KINDS = [["degree", "Degree or diploma"], ["certificate", "Certificate"], ["transcript", "Transcript"], ["license", "Professional licence"]] as const;
 
-/** Asks before doing something that matters. With `reason`, the answer needs a few words too. */
-export function Ask({ title, children, action, danger, reason, onConfirm, onClose }: {
-  title: string; children: React.ReactNode; action: string; danger?: boolean; reason?: string;
+/** Asks before doing something that matters. With `reason`, the answer needs a few words too, starting from `suggest`. */
+export function Ask({ title, children, action, danger, reason, suggest = "", hint, onConfirm, onClose }: {
+  title: string; children: React.ReactNode; action: string; danger?: boolean; reason?: string; suggest?: string; hint?: string;
   onConfirm: (reason: string) => Promise<unknown>; onClose: () => void;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(suggest);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -176,7 +176,8 @@ export function Ask({ title, children, action, danger, reason, onConfirm, onClos
           <div className={s.field}>
             <label htmlFor={`${id}-reason`}>{reason}</label>
             {/* The pattern refuses an answer made only of spaces. */}
-            <input id={`${id}-reason`} name="reason" required pattern=".*\S.*" maxLength={1000} autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />
+            <input id={`${id}-reason`} name="reason" required pattern=".*\S.*" maxLength={1000} autoComplete="off" aria-describedby={hint && `${id}-hint`} value={text} onChange={(e) => setText(e.target.value)} />
+            {hint && <small id={`${id}-hint`}>{hint}</small>}
           </div>
         )}
         {error && <Notice tone="bad">{error}</Notice>}

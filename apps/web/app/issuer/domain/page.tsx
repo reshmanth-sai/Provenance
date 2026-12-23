@@ -29,7 +29,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
       <dt>{label}</dt>
       <dd className={s.copy}>
         <code>{value}</code>
-        <button type="button" onClick={copy} aria-label={`Copy ${label.toLowerCase()}`} className={s.link}>{copied ? "Copied" : "Copy"}</button>
+        <button type="button" onClick={copy} aria-label={`${copied ? "Copied" : "Copy"} ${label.toLowerCase()}`} className={s.link}>{copied ? "Copied" : "Copy"}</button>
       </dd>
     </div>
   );

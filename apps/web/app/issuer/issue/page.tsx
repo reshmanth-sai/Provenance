@@ -8,7 +8,7 @@ import { Field, KINDS, Notice, Page, s } from "../../../components/register";
 import { useAuth } from "../../../context/AuthContext";
 import { send } from "../../../lib/passkey";
 
-const EMPTY = { email: "", title: "", number: "" };
+const EMPTY = { email: "", name: "", title: "", number: "" };
 
 export default function DirectIssuePage() {
   const { user, isLoading, apiFetch } = useAuth();
@@ -33,6 +33,7 @@ export default function DirectIssuePage() {
     try {
       setDone(await send(apiFetch, "POST", "/issuer/credentials", {
         candidateEmail: form.email.trim(),
+        holderName: form.name.trim(),
         credentialType: kind,
         credentialTitle: form.title.trim(),
         issueDate: issueDate || undefined,
@@ -50,7 +51,7 @@ export default function DirectIssuePage() {
 
   if (done) {
     return (
-      <Page title="It’s on your record." lede={`${done.credential.credentialTitle}, for ${form.email.trim()}. This is its seal.`} narrow>
+      <Page title="It’s on your record." lede={`${done.credential.credentialTitle}, for ${form.name.trim()}. This is its seal.`} narrow>
         <div className={s.sealed}><Seal hash={done.chainEvent.contentHash} drawIn /></div>
         <div className={s.actions}>
           {/* The kind and date usually stay the same for a whole class, so they are kept. */}
@@ -66,6 +67,9 @@ export default function DirectIssuePage() {
       <form onSubmit={issue} className={s.form}>
         <Field id="candidateEmail" label="Graduate’s email" hint="If they have no confirmed account yet, we email them a link to claim it.">
           <input type="email" required autoComplete="off" value={form.email} onChange={set("email")} />
+        </Field>
+        <Field id="holderName" label="Graduate’s full name" hint="As it is on your records. It’s only shown publicly if they choose to show it.">
+          <input required maxLength={200} autoComplete="off" value={form.name} onChange={set("name")} />
         </Field>
         <Field id="issueCredentialTitle" label="Title of the degree" hint="As printed, for example Bachelor of Science in Physics.">
           <input required maxLength={300} value={form.title} onChange={set("title")} />

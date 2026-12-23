@@ -408,10 +408,10 @@ Estimates assume one developer working with AI help, and are rough.
 - [ ] **Upgrade:** Tailwind 4. (Next 16 and React 19 already landed in Phase 0.)
 - [ ] **Design system:** `DESIGN.md`, semantic tokens and shadcn/ui components.
 - [ ] **App shells:** the header shows each role its own links, with a menu on phones. The sidebar and bottom tabs are not built.
-- [ ] **Public pages:** link-preview images are done. A card names a degree only once it is confirmed, and never states the answer, because apps keep old cards. Server rendering and the holder's name are not done.
+- [ ] **Public pages:** link-preview images are done. A card names a degree only once it is confirmed, and never states the answer, because apps keep old cards. The check page shows the holder's name if they turn it on. The name comes from the institution, never from the graduate's own profile, and the chain keeps only a salted hash of it so it can be erased. Server rendering is not done.
 - [x] **Redesigned screens:** landing, check pages, and every sign-in, graduate, institution and admin screen, in light and dark. Built with CSS modules in `components/register`, not shadcn/ui.
 - [ ] **Mobile features:** camera upload (location removed), QR scanner, sharing, install and an offline page are done. Push notifications are not.
-- [ ] **Quality checks:** Playwright and axe at 390 px and 1440 px, in both themes.
+- [x] **Quality checks:** `npm run test:a11y -w apps/web` opens every page as each kind of user, at 390 px and 1440 px, in both themes, and fails on any axe finding, on sideways scrolling, or if a new page is left out. It runs in CI. It does not replace a test with a real screen reader.
 
 **Done when:** every core flow works one-handed on a 390 px phone; axe finds no serious issues; the verify link shows a proper preview on WhatsApp and LinkedIn.
 

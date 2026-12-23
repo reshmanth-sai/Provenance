@@ -37,6 +37,12 @@ function computeContentHash(
   return sha256(`provenance-chain\n${header}\n${deterministicSerialize(canonicalData)}`);
 }
 
+/** The name an institution recorded. Must match recordName in apps/api/src/services/holder.ts; the fixed salt is only for sample data. */
+function sampleHolder(holderName: string) {
+  const holderSalt = sha256(`sample ${holderName}`).slice(0, 32);
+  return { row: { holderName, holderSalt }, holderHash: sha256(`${holderSalt}\n${holderName}`) };
+}
+
 /**
  * The seed resets demo data and creates accounts with publicly known passwords, so it must
  * never run against a shared or production database by accident.
@@ -268,6 +274,7 @@ async function main() {
     update: {
       name: "Clara Oswald",
       publicUsername: "clara_o",
+      showName: true,
       headline: "Quantum Systems Researcher",
       bio: "Focusing on applied quantum computing and mathematical verification algorithms.",
     },
@@ -275,6 +282,7 @@ async function main() {
       userId: claraUser.id,
       name: "Clara Oswald",
       publicUsername: "clara_o",
+      showName: true,
       headline: "Quantum Systems Researcher",
       bio: "Focusing on applied quantum computing and mathematical verification algorithms.",
     },
@@ -400,14 +408,18 @@ async function main() {
     ],
   });
 
+  const alexHolder = sampleHolder("Alex Rivera");
+  const claraHolder = sampleHolder("Clara Oswald");
+
   // 10. Populate Credentials across all 5 statuses
   // Status A: Verified Credential on Acme (Alex B.S.)
   const credVerified = await prisma.credential.upsert({
     where: { id: "cred-alex-cs-verified" },
-    update: { status: "verified" },
+    update: { status: "verified", ...alexHolder.row },
     create: {
       id: "cred-alex-cs-verified",
       candidateId: alexUser.id,
+      ...alexHolder.row,
       issuerId: acmeIssuer.id,
       documentId: doc1.id,
       source: "self_submitted",
@@ -422,10 +434,11 @@ async function main() {
   // Status B: Revoked Credential on Acme (Alex AWS Certificate)
   const credRevoked = await prisma.credential.upsert({
     where: { id: "cred-alex-aws-revoked" },
-    update: { status: "revoked" },
+    update: { status: "revoked", ...alexHolder.row },
     create: {
       id: "cred-alex-aws-revoked",
       candidateId: alexUser.id,
+      ...alexHolder.row,
       issuerId: acmeIssuer.id,
       source: "issuer_issued",
       status: "revoked",
@@ -517,10 +530,11 @@ async function main() {
   // Status F: Westmere Verified Credential (Clara M.S.)
   const credStanford = await prisma.credential.upsert({
     where: { id: "cred-clara-stanford-ms" },
-    update: { status: "verified" },
+    update: { status: "verified", ...claraHolder.row },
     create: {
       id: "cred-clara-stanford-ms",
       candidateId: claraUser.id,
+      ...claraHolder.row,
       issuerId: stanfordIssuer.id,
       source: "issuer_issued",
       status: "verified",
@@ -540,6 +554,7 @@ async function main() {
     credentialId: credRevoked.id,
     issuerId: acmeIssuer.id,
     candidateId: alexUser.id,
+    holderHash: alexHolder.holderHash,
     credentialType: "certificate",
     credentialTitle: "AWS Certified Solutions Architect",
     issuedAt: "2026-01-20T10:00:00Z",
@@ -569,6 +584,7 @@ async function main() {
     credentialId: credVerified.id,
     issuerId: acmeIssuer.id,
     candidateId: alexUser.id,
+    holderHash: alexHolder.holderHash,
     credentialType: "degree",
     credentialTitle: "B.S. in Computer Science",
     verifiedAt: "2026-02-12T14:00:00Z",
@@ -628,6 +644,7 @@ async function main() {
     credentialId: credStanford.id,
     issuerId: stanfordIssuer.id,
     candidateId: claraUser.id,
+    holderHash: claraHolder.holderHash,
     credentialType: "degree",
     credentialTitle: "Master of Science in Applied Physics",
     issuedAt: "2026-02-05T09:30:00Z",

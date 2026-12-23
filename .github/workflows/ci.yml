@@ -28,6 +28,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/provenance_test
       DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/provenance_test
       NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_API_URL: http://localhost:4000
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,6 +45,23 @@ jobs:
       - name: Migrations match schema.prisma
         run: npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel packages/db/prisma/schema.prisma --exit-code
       - run: npm run test:integration
+      - name: Accessibility, every page in both themes at phone and desktop width
+        env:
+          JWT_SECRET: only-for-this-check-aaaaaaaaaaaaaaaaaaaaaaaa
+          JWT_REFRESH_SECRET: only-for-this-check-bbbbbbbbbbbbbbbbbbbbbbbb
+          CORS_ORIGIN: http://localhost:3000
+          FRONTEND_URL: http://localhost:3000
+          SMTP_URL: console
+          ISSUER_LOOKUP_ENABLED: "false"
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run db:seed
+          npm run start:api > api.log 2>&1 &
+          cp -R apps/web/.next/static apps/web/.next/standalone/apps/web/.next/
+          cp -R apps/web/public apps/web/.next/standalone/apps/web/
+          HOSTNAME=localhost node apps/web/.next/standalone/apps/web/server.js > web.log 2>&1 &
+          timeout 60 sh -c 'until curl -sf localhost:4000/openapi.json && curl -sf localhost:3000/login; do sleep 1; done' > /dev/null
+          npm run test:a11y -w apps/web || { tail -50 api.log web.log; exit 1; }
       - run: npm audit --audit-level=high
 
   docker:

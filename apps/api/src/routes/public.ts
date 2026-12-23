@@ -2,6 +2,7 @@ import { Router, Request, Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { prisma } from "@provenance/db";
 import { verifyChain } from "../services/hash-chain.js";
+import { isShortFormOf, matchesRecord } from "../services/holder.js";
 import { generateQrPng, generateQrSvg } from "../services/qr-generator.js";
 
 import { recordSecurityEvent } from "../services/security-logger.js";
@@ -94,13 +95,18 @@ router.get("/u/:username", profileLimiter, async (req: Request<{ username: strin
 
     const credentials = await prisma.credential.findMany({
       where: { candidateId: profile.userId },
-      include: { issuer: true },
+      include: { issuer: true, credentialEvents: { orderBy: { seq: "asc" }, select: { eventType: true, canonicalData: true } } },
       orderBy: { createdAt: "desc" },
     });
 
     const verifiedList = [];
     const revokedList = [];
     const unconfirmedList = [];
+
+    // The graduate writes the name at the top of this page, so say when an institution recorded another one.
+    // Only the answer is published, never the recorded name: it may be a former name.
+    const nameMatches = (cred: (typeof credentials)[number]) =>
+      cred.holderName && matchesRecord(cred, cred.credentialEvents) ? isShortFormOf(profile.name, cred.holderName) : null;
 
     for (const cred of credentials) {
       if (cred.status === "verified") {
@@ -112,6 +118,7 @@ router.get("/u/:username", profileLimiter, async (req: Request<{ username: strin
           issueDate: cred.issueDate ? cred.issueDate.toISOString() : null,
           certificateNumber: cred.certificateNumber,
           status: "verified",
+          nameMatches: nameMatches(cred),
         });
       } else if (cred.status === "revoked") {
         revokedList.push({
@@ -122,6 +129,7 @@ router.get("/u/:username", profileLimiter, async (req: Request<{ username: strin
           issueDate: cred.issueDate ? cred.issueDate.toISOString() : null,
           certificateNumber: cred.certificateNumber,
           status: "revoked",
+          nameMatches: nameMatches(cred),
         });
       } else if (cred.status === "unverified" || cred.status === "pending") {
         unconfirmedList.push({
@@ -167,7 +175,7 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
   try {
     const credential = await prisma.credential.findUnique({
       where: { id: credentialId },
-      include: { issuer: true },
+      include: { issuer: true, candidate: { select: { profile: { select: { showName: true } } } } },
     });
 
     if (!credential) {
@@ -181,6 +189,8 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
         title: credential.credentialTitle,
         institution: credential.issuer ? credential.issuer.name : null,
         year: credential.issueDate ? credential.issueDate.getUTCFullYear() : null,
+        // Filled in below, only for a name an institution recorded and the graduate chose to show.
+        name: null as string | null,
       },
     };
 
@@ -217,7 +227,7 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
     const ownEvents = await prisma.credentialEvent.findMany({
       where: { issuerId: credential.issuerId, credentialId: credential.id },
       orderBy: { seq: "asc" },
-      select: { id: true, eventType: true, seq: true, contentHash: true, hashVersion: true },
+      select: { id: true, eventType: true, seq: true, contentHash: true, hashVersion: true, canonicalData: true },
     });
     const auditById = new Map(auditResult.events.map((e) => [e.id, e.result]));
     const credentialEvents = ownEvents.map((evt) => ({
@@ -228,8 +238,9 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
 
     const thisCredentialChainValid =
       auditResult.chainValid &&
-      credentialEvents.length > 0 &&
-      credentialEvents.every((e) => e.result === "valid");
+      credentialEvents.every((e) => e.result === "valid") &&
+      matchesRecord(credential, ownEvents);
+    if (thisCredentialChainValid && credential.candidate.profile?.showName) baseResponse.credential.name = credential.holderName;
 
     res.status(200).json({
       ...baseResponse,

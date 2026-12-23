@@ -66,7 +66,7 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
 router.put("/profile", validateBody(profileBody), async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const { publicUsername, name, headline, bio, avatarUrl } = req.body;
+    const { publicUsername, name, headline, bio, avatarUrl, showName } = req.body;
 
     // Check if publicUsername is taken by another candidate
     const existing = await prisma.candidateProfile.findUnique({
@@ -86,6 +86,7 @@ router.put("/profile", validateBody(profileBody), async (req: Request, res: Resp
         headline,
         bio,
         avatarUrl,
+        showName,
       },
       create: {
         userId,
@@ -94,6 +95,7 @@ router.put("/profile", validateBody(profileBody), async (req: Request, res: Resp
         headline,
         bio,
         avatarUrl,
+        showName,
       },
     });
 

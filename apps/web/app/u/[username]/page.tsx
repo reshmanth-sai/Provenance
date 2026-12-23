@@ -6,7 +6,7 @@ import Link from "next/link";
 import { CredentialStatus, Empty, Page, Waiting, issued, s } from "../../../components/register";
 import { API_BASE } from "../../../lib/config";
 
-interface Item { id: string; title: string; institution?: string | null; claimedInstitution?: string | null; issueDate: string | null; status: string }
+interface Item { id: string; title: string; institution?: string | null; claimedInstitution?: string | null; issueDate: string | null; status: string; nameMatches?: boolean | null }
 interface Profile {
   candidate: { name: string; headline: string | null; bio: string | null; avatarUrl: string | null };
   credentials: { verified: Item[]; revoked: Item[]; unconfirmed: Item[] };
@@ -66,9 +66,11 @@ export default function PublicProfilePage() {
                 <div className={s.what}>
                   <strong>{c.title}</strong>
                   <p>{c.institution ?? c.claimedInstitution ?? "No institution given"}{c.issueDate && `, ${issued(c.issueDate)}`}</p>
+                  {c.nameMatches === false && <p className={s.why}>The institution recorded this under a different name than the one on this page.</p>}
+                  {c.nameMatches === null && <p>We can’t confirm the name for this one.</p>}
                 </div>
                 <CredentialStatus status={c.status === "verification_requested" ? "pending" : c.status} />
-                <Link href={`/verify/${c.id}`} className={key === "verified" ? s.button : s.plain} aria-label={`Check ${c.title}`}>Check it</Link>
+                <Link href={`/verify/${c.id}`} className={key === "verified" ? s.button : s.plain} aria-label={`Check it: ${c.title}`}>Check it</Link>
               </li>
             ))}
           </ul>

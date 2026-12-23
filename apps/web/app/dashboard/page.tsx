@@ -22,14 +22,14 @@ interface Credential {
 export default function CandidateDashboard() {
   const { user, apiFetch } = useAuth();
   const { data, error, reload } = useLoad<{ credentials: Credential[] }>("/candidate/credentials", "candidate");
-  const [username, setUsername] = useState<string | null>(null);
+  const [profile, setProfile] = useState<{ publicUsername: string; showName: boolean } | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
 
   const userId = user?.id;
   useEffect(() => {
-    // Only decides which link to offer, so a failure here can wait for the next visit.
-    if (userId) send(apiFetch, "GET", "/candidate/profile").then((r) => setUsername(r.profile?.publicUsername ?? null)).catch(() => {});
+    // Only decides which links to offer, so a failure here can wait for the next visit.
+    if (userId) send(apiFetch, "GET", "/candidate/profile").then((r) => setProfile(r.profile ?? null)).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
@@ -62,11 +62,17 @@ export default function CandidateDashboard() {
       title="Your degrees"
       lede={lede}
       actions={<>
-        {username ? <Link href={`/u/${username}`} className={s.plain}>See public page</Link> : <Link href="/dashboard/profile" className={s.plain}>Set up your public page</Link>}
+        {profile ? <Link href={`/u/${profile.publicUsername}`} className={s.plain}>See public page</Link> : <Link href="/dashboard/profile" className={s.plain}>Set up your public page</Link>}
         <Link href="/dashboard/upload" className={s.button}>Add a degree</Link>
       </>}
     >
       {message && <Notice tone={message.bad ? "bad" : "plain"}>{message.text}</Notice>}
+      {confirmed > 0 && profile && !profile.showName && (
+        <Notice>
+          <b>Your name isn’t on your check pages.</b>
+          Whoever checks a degree has to ask you if it’s yours. <Link href="/dashboard/profile">Show my name</Link>
+        </Notice>
+      )}
       {!list || error ? <Waiting error={error} retry={reload} /> : list.length === 0 ? (
         <Empty title="Nothing here yet.">
           <p>Add a photo or PDF of a degree or certificate. Then ask the institution to confirm it, and share one link with anyone who needs to check.</p>
@@ -86,8 +92,8 @@ export default function CandidateDashboard() {
               <CredentialStatus status={c.status} />
               <div className={s.actions}>
                 {c.documentId && (c.status === "unverified" || c.status === "rejected") && (
-                  <button type="button" onClick={() => ask(c)} disabled={asking !== null} className={s.button} aria-label={`Request verification of ${c.title}`}>
-                    {asking === c.id ? "Sending…" : c.status === "rejected" ? "Ask again" : "Ask them to confirm"}
+                  <button type="button" onClick={() => ask(c)} disabled={asking !== null} className={s.button}>
+                    {asking === c.id ? "Sending…" : c.status === "rejected" ? "Ask again" : "Ask them to confirm"}<span className="sr-only">: {c.title}</span>
                   </button>
                 )}
                 {c.status === "verified" && <ShareLink path={`/verify/${c.id}`} title={c.title} className={s.button} />}

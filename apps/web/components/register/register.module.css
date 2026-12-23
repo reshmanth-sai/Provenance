@@ -71,6 +71,10 @@
 .field textarea { resize: vertical; }
 .field input::placeholder, .field textarea::placeholder { color: var(--soft); opacity: 1; }
 .field :focus-visible { outline-offset: 0; }
+.tick { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 14px; padding: 6px 0; cursor: pointer; }
+.tick input { width: 24px; height: 24px; margin: 1px 0 0; accent-color: var(--petrol); }
+.tick b { display: block; font-size: 16px; font-weight: 500; }
+.tick small { display: block; margin-top: 4px; font-size: 15px; color: var(--soft); }
 .drop { position: relative; display: grid; gap: 4px; place-content: center; text-align: center; min-height: 168px; padding: 24px; border: 1px dashed var(--soft); border-radius: 3px; transition: background-color 160ms ease; }
 .drop[data-over="true"], .drop:focus-within { background: var(--tint); }
 .drop:focus-within { outline: 2px solid var(--petrol); outline-offset: 3px; }

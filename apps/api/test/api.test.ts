@@ -248,8 +248,8 @@ async function checked(token: string, id: string) {
   throw new Error("analysis never finished");
 }
 
-const issue = (token: string, candidateEmail: string, title = "MSc") =>
-  call("POST", "/issuer/credentials", { candidateEmail, credentialType: "Degree", credentialTitle: title }, { token });
+const issue = (token: string, candidateEmail: string, title = "MSc", holderName = "Asha Rao") =>
+  call("POST", "/issuer/credentials", { candidateEmail, holderName, credentialType: "Degree", credentialTitle: title }, { token });
 
 test("bad input is a 400, never a 500", async () => {
   for (const route of ["login", "register", "register-institution", "verify-email", "forgot-password", "reset-password"]) {
@@ -323,8 +323,10 @@ test("upload, review, verify and revoke, with a chain that stays valid", async (
   assert.equal((await call("POST", `/documents/${doc}/request-verification`, undefined, { token: c.token })).status, 409);
 
   const [request] = (await call("GET", "/issuer/verification-requests", undefined, { token: uni.token })).json.verificationRequests;
-  const decide = (action: string, token = uni.token) => call("POST", `/issuer/verification-requests/${request.id}/${action}`, undefined, { token });
+  const decide = (action: string, token = uni.token, body: object | undefined = action === "approve" ? { holderName: "Asha Rao" } : undefined) =>
+    call("POST", `/issuer/verification-requests/${request.id}/${action}`, body, { token });
   assert.equal((await decide("reject")).status, 400, "a reason is required");
+  assert.equal((await decide("approve", uni.token, { holderName: " " })).status, 400, "the name on the records is required");
   assert.equal((await decide("approve", (await institution("other")).token)).status, 409, "another institution cannot decide");
   assert.equal((await decide("approve", c.token)).status, 403);
 
@@ -377,8 +379,45 @@ test("the owner sees their uploads before confirming, and why one was rejected",
 
 test("a degree awarded on 1 January keeps its year on the check page", async () => {
   const uni = await institution("newyear");
-  const { json } = await call("POST", "/issuer/credentials", { candidateEmail: mail("newyear"), credentialType: "Degree", credentialTitle: "BSc", issueDate: "2024-01-01" }, { token: uni.token });
+  const { json } = await call("POST", "/issuer/credentials", { candidateEmail: mail("newyear"), holderName: "Asha Rao", credentialType: "Degree", credentialTitle: "BSc", issueDate: "2024-01-01" }, { token: uni.token });
   assert.equal((await call("GET", `/verify/${json.credential.id}`)).json.credential.year, 2024);
+});
+
+test("a name is shown only if the institution recorded it, the graduate allows it and nothing was edited", async () => {
+  const uni = await institution("named");
+  const c = await candidate("named");
+  const { json } = await issue(uni.token, c.email, "MSc", "Asha Devi Rao");
+  const id = json.credential.id;
+  const check = async () => (await call("GET", `/verify/${id}`)).json;
+  const save = (name: string, showName?: boolean) => call("PUT", "/candidate/profile", { name, publicUsername: c.username, showName }, { token: c.token });
+  const onPage = async () => (await call("GET", `/u/${c.username}`)).json.credentials.verified[0].nameMatches;
+  const edit = (data: object) => db.prisma.credential.update({ where: { id }, data });
+
+  assert.ok(!JSON.stringify(json.chainEvent).includes("Asha"), "the permanent record holds no name");
+  assert.equal((await check()).credential.name, null, "private until the graduate says otherwise");
+  await save("Asha Rao", true);
+  assert.equal((await check()).credential.name, "Asha Devi Rao");
+  assert.equal(await onPage(), true);
+
+  await save("Someone Else");
+  assert.equal((await check()).credential.name, "Asha Devi Rao", "renaming the profile changes nothing here");
+  assert.equal(await onPage(), false);
+
+  for (const [data, back] of [
+    [{ holderName: "Someone Else" }, { holderName: "Asha Devi Rao" }],
+    [{ credentialTitle: "PhD" }, { credentialTitle: "MSc" }],
+    [{ status: "revoked" }, { status: "verified" }],
+  ]) {
+    await edit(data);
+    const seen = await check();
+    assert.deepEqual([seen.integrity.chainValid, seen.credential.name], [false, null], JSON.stringify(data));
+    await edit(back);
+  }
+
+  await edit({ holderName: null, holderSalt: null });
+  const erased = await check();
+  assert.deepEqual([erased.integrity.chainValid, erased.credential.name], [true, null], "a name can be erased without breaking the record");
+  assert.equal(await onPage(), null);
 });
 
 test("a document is analysed once, and nobody can request review before that", async () => {
@@ -625,7 +664,7 @@ test("files are deleted a set time after the decision, and the rest stays", asyn
 
 test("the database protects the hash chain and refuses unknown values", async () => {
   const uni = await institution("strict");
-  await call("POST", "/issuer/credentials", { candidateEmail: mail("chained"), credentialType: "Degree", credentialTitle: "BSc" }, { token: uni.token });
+  await call("POST", "/issuer/credentials", { candidateEmail: mail("chained"), holderName: "Asha Rao", credentialType: "Degree", credentialTitle: "BSc" }, { token: uni.token });
   const event = await db.prisma.credentialEvent.findFirstOrThrow({ where: { issuerId: uni.id } });
   await assert.rejects(db.prisma.credential.delete({ where: { id: event.credentialId } }));
   await assert.rejects(db.prisma.user.delete({ where: { id: event.createdBy } }));
@@ -652,8 +691,11 @@ test("the API description covers every route and its guards", async () => {
 test("registering someone else's address does not capture their credentials", async () => {
   const uni = await institution("squat");
   const squatter = await candidate("victim", { verified: false });
+  await call("PUT", "/candidate/profile", { name: "Squatter", publicUsername: squatter.username, showName: true }, { token: squatter.token });
   assert.equal((await issue(uni.token, squatter.email)).status, 201);
 
+  const { showName } = await db.prisma.candidateProfile.findFirstOrThrow({ where: { user: { email: squatter.email } } });
+  assert.equal(showName, false, "the squatter cannot decide to show the owner's name");
   assert.equal((await login(squatter.email)).status, 401, "the squatter's password stops working");
   assert.equal((await call("POST", "/auth/refresh", undefined, { cookie: squatter.cookie })).status, 401);
   assert.equal((await call("GET", `/u/${squatter.username}`)).status, 404);

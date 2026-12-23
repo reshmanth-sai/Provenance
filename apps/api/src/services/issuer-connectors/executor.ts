@@ -4,41 +4,24 @@ import { IssuerConnector, ConnectorLookupResult, ConnectorLookupOutcome, CodeSou
 import { SignalItem } from "../analysis-pipeline.js";
 import { log } from "../../lib/log.js";
 
-/**
- * Matches a parsed name against a candidate's profile name using
- * word-boundary and normalized token comparison.
- */
+/** A name as plain lowercase words, without Latin accents. Letters of every script count. */
+export const nameTokens = (name: string): string[] =>
+  name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean);
+
+/** True if the names are the same, or one contains every word of the other (ignoring initials). */
 export function compareNames(parsedName: string, candidateName: string): boolean {
-  if (!parsedName || !candidateName) return false;
+  const [parsed, candidate] = [nameTokens(parsedName), nameTokens(candidateName)];
+  if (parsed.length === 0 || candidate.length === 0) return false;
+  if (parsed.join(" ") === candidate.join(" ")) return true;
 
-  const normalize = (s: string) =>
-    s
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9\s]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-
-  const normParsed = normalize(parsedName);
-  const normCandidate = normalize(candidateName);
-
-  if (normParsed === normCandidate) return true;
-
-  const parsedTokens = normParsed.split(" ").filter((t) => t.length >= 2);
-  const candidateTokens = normCandidate.split(" ").filter((t) => t.length >= 2);
-
-  if (parsedTokens.length === 0 || candidateTokens.length === 0) return false;
-
-  // Check if all tokens of candidate name appear in parsed name or vice versa
-  const allCandidateInParsed = candidateTokens.every((t) =>
-    new RegExp(`\\b${t}\\b`, "i").test(normParsed)
-  );
-  const allParsedInCandidate = parsedTokens.every((t) =>
-    new RegExp(`\\b${t}\\b`, "i").test(normCandidate)
-  );
-
-  return allCandidateInParsed || allParsedInCandidate;
+  const [a, b] = [parsed, candidate].map((words) => words.filter((w) => w.length >= 2));
+  if (a.length === 0 || b.length === 0) return false;
+  return a.every((w) => candidate.includes(w)) || b.every((w) => parsed.includes(w));
 }
 
 export interface RequestBudget {

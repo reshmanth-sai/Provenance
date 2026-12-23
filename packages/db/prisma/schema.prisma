@@ -101,6 +101,8 @@ model CandidateProfile {
   headline       String?
   bio            String?
   avatarUrl      String?
+  // Lets the public check page show the name each institution recorded.
+  showName       Boolean @default(false)
 }
 
 model Issuer {
@@ -202,6 +204,9 @@ model Credential {
   claimedIssuerName    String?
   issueDate            DateTime?
   certificateNumber    String?
+  // Written by the institution, never by the graduate. The chain holds only sha256(salt, name).
+  holderName           String?
+  holderSalt           String?
   createdAt            DateTime              @default(now())
   verificationRequests VerificationRequest[]
   credentialEvents     CredentialEvent[]

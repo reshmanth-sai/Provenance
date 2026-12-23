@@ -10,7 +10,7 @@ import check from "../verify.module.css";
 
 type EventType = "issued" | "verified" | "rejected" | "revoked";
 interface Result {
-  credential: { type: string; title: string; institution: string | null; year: number | null };
+  credential: { type: string; title: string; institution: string | null; year: number | null; name: string | null };
   verification: { status: string; issuerVerified: boolean };
   integrity: {
     chainValid: boolean;
@@ -21,7 +21,7 @@ interface Result {
 type Tone = "good" | "bad" | "plain";
 
 const EXAMPLE: Result = {
-  credential: { type: "degree", title: "Bachelor of Science", institution: "Westmere University", year: 2024 },
+  credential: { type: "degree", title: "Bachelor of Science", institution: "Westmere University", year: 2024, name: "Maya Lindqvist" },
   verification: { status: "verified", issuerVerified: true },
   integrity: {
     chainValid: true,
@@ -104,6 +104,7 @@ export default function CheckResultPage() {
   const { credential, integrity } = data;
   const { tone, title, text } = verdict(data);
   const facts = [
+    ...(credential.name ? [["Name", credential.name]] : []),
     ["Credential", credential.title],
     ["Kind", credential.type],
     ["Institution", credential.institution ?? "Not on Provenance"],
@@ -120,7 +121,11 @@ export default function CheckResultPage() {
           <dl>
             {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
-          <p className={check.note}>We don’t show the holder’s name. Ask the person who sent this to confirm it’s theirs.</p>
+          <p className={check.note}>{credential.name
+              ? "The institution recorded this name. Check that it matches the person who sent you this."
+              : data.integrity?.chainValid
+                ? "The holder’s name isn’t shown here. If you need it, ask them to turn it on. Don’t take a name from anywhere else as confirmed."
+                : "No name is confirmed for this. Don’t take one from anywhere else as confirmed."}</p>
         </div>
         {integrity?.fingerprint && (
           <figure className={check.seal}>
