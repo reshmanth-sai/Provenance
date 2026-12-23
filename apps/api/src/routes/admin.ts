@@ -1,8 +1,18 @@
 import { Router, Request, Response } from "express";
-import { prisma } from "@provenance/db";
+import { prisma, AuditSeverity, ReviewStatus } from "@provenance/db";
+import { HttpError, sendError } from "../lib/http.js";
 import { authenticateToken, requireRole } from "../middleware/auth.js";
+import { log } from "../lib/log.js";
 
 const router = Router();
+
+/** An optional ?filter= that must be one of the allowed values. */
+function filterValue<T extends string>(allowed: Record<string, T>, value: unknown): T | undefined {
+  if (!value) return undefined;
+  const found = Object.values(allowed).find((v) => v === String(value).toLowerCase().trim());
+  if (!found) throw new HttpError(400, `Choose one of: ${Object.values(allowed).join(", ")}`);
+  return found;
+}
 
 // Protect all admin endpoints with platform_admin role
 router.use(authenticateToken, requireRole("platform_admin"));
@@ -16,10 +26,7 @@ router.get("/institutions", async (req: Request, res: Response): Promise<void> =
   const { status } = req.query;
 
   try {
-    const whereClause: { status?: string } = {};
-    if (status && typeof status === "string") {
-      whereClause.status = status.toLowerCase().trim();
-    }
+    const whereClause = { status: filterValue(ReviewStatus, status) };
 
     const institutions = await prisma.issuer.findMany({
       where: whereClause,
@@ -29,8 +36,7 @@ router.get("/institutions", async (req: Request, res: Response): Promise<void> =
 
     res.status(200).json({ institutions });
   } catch (error) {
-    console.error("Error fetching institutions:", error);
-    res.status(500).json({ error: "Failed to retrieve institutions" });
+    sendError(res, error, "Failed to retrieve institutions");
   }
 });
 
@@ -47,7 +53,7 @@ router.get("/institutions/pending", async (_req: Request, res: Response): Promis
 
     res.status(200).json({ institutions: pendingInstitutions });
   } catch (error) {
-    console.error("Error fetching pending institutions:", error);
+    log.error("Error fetching pending institutions:", error);
     res.status(500).json({ error: "Failed to retrieve pending institutions" });
   }
 });
@@ -118,7 +124,7 @@ router.post("/institutions/:id/approve", async (req: Request<{ id: string }>, re
       issuer: updatedIssuer,
     });
   } catch (error) {
-    console.error("Error approving institution:", error);
+    log.error("Error approving institution:", error);
     res.status(500).json({ error: "Failed to approve institution" });
   }
 });
@@ -175,7 +181,7 @@ router.post("/institutions/:id/reject", async (req: Request<{ id: string }>, res
       issuer: updatedIssuer,
     });
   } catch (error) {
-    console.error("Error rejecting institution:", error);
+    log.error("Error rejecting institution:", error);
     res.status(500).json({ error: "Failed to reject institution" });
   }
 });
@@ -199,7 +205,7 @@ router.get("/users", async (_req: Request, res: Response): Promise<void> => {
 
     res.status(200).json({ users });
   } catch (error) {
-    console.error("Error fetching users:", error);
+    log.error("Error fetching users:", error);
     res.status(500).json({ error: "Failed to retrieve users" });
   }
 });
@@ -219,10 +225,7 @@ router.get("/audit-log", async (req: Request, res: Response): Promise<void> => {
   const { severity } = req.query;
 
   try {
-    const whereClause: { severity?: string } = {};
-    if (severity && typeof severity === "string") {
-      whereClause.severity = severity.toLowerCase().trim();
-    }
+    const whereClause = { severity: filterValue(AuditSeverity, severity) };
 
     const [total, auditLogs] = await prisma.$transaction([
       prisma.auditLog.count({ where: whereClause }),
@@ -253,8 +256,7 @@ router.get("/audit-log", async (req: Request, res: Response): Promise<void> => {
       },
     });
   } catch (error) {
-    console.error("Error fetching audit logs:", error);
-    res.status(500).json({ error: "Failed to retrieve audit logs" });
+    sendError(res, error, "Failed to retrieve audit logs");
   }
 });
 
@@ -324,7 +326,7 @@ router.get("/stats", async (_req: Request, res: Response): Promise<void> => {
       },
     });
   } catch (error) {
-    console.error("Error calculating platform stats:", error);
+    log.error("Error calculating platform stats:", error);
     res.status(500).json({ error: "Failed to calculate platform stats" });
   }
 });

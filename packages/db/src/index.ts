@@ -6,7 +6,10 @@ declare global {
   var __prisma: PrismaClient | undefined;
 }
 
-export const prisma = global.__prisma || new PrismaClient();
+export const prisma = global.__prisma || new PrismaClient({
+  // The long format quotes query values, which would put personal data in logs and error reports.
+  errorFormat: process.env.NODE_ENV === "production" ? "minimal" : "colorless",
+});
 
 if (process.env.NODE_ENV !== "production") {
   global.__prisma = prisma;

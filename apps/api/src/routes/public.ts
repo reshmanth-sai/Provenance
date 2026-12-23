@@ -5,6 +5,7 @@ import { verifyChain } from "../services/hash-chain.js";
 import { generateQrPng, generateQrSvg } from "../services/qr-generator.js";
 
 import { recordSecurityEvent } from "../services/security-logger.js";
+import { log } from "../lib/log.js";
 
 const router = Router();
 
@@ -150,7 +151,7 @@ router.get("/u/:username", profileLimiter, async (req: Request<{ username: strin
       },
     });
   } catch (error) {
-    console.error("Error fetching public profile:", error);
+    log.error("Error fetching public profile:", error);
     res.status(500).json({ error: "Failed to retrieve public profile" });
   }
 });
@@ -244,7 +245,7 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
       },
     });
   } catch (error) {
-    console.error("Error verifying credential:", error);
+    log.error("Error verifying credential:", error);
     res.status(500).json({ error: "Failed to verify credential" });
   }
 });
@@ -283,7 +284,7 @@ router.get("/verify/:credentialId/qr", qrLimiter, async (req: Request<{ credenti
       res.status(200).send(pngBuffer);
     }
   } catch (error) {
-    console.error("Error generating QR code:", error);
+    log.error("Error generating QR code:", error);
     res.status(500).json({ error: "Failed to generate QR code" });
   }
 });

@@ -3,6 +3,7 @@ import { prisma } from "@provenance/db";
 import { sendError, validateBody } from "../lib/http.js";
 import { profileBody } from "../lib/schemas.js";
 import { authenticateToken, requireRole } from "../middleware/auth.js";
+import { log } from "../lib/log.js";
 
 const router = Router();
 
@@ -24,7 +25,7 @@ router.get("/profile", async (req: Request, res: Response): Promise<void> => {
 
     res.status(200).json({ profile });
   } catch (error) {
-    console.error("Fetch profile error:", error);
+    log.error("Fetch profile error:", error);
     res.status(500).json({ error: "Failed to fetch candidate profile" });
   }
 });

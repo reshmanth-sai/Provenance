@@ -67,7 +67,7 @@ export function authenticateToken(req: Request, res: Response, next: NextFunctio
 }
 
 export function requireRole(...allowedRoles: string[]) {
-  return (req: Request, res: Response, next: NextFunction): void => {
+  const handler = (req: Request, res: Response, next: NextFunction): void => {
     if (!req.user) {
       res.status(401).json({ error: "Authentication required" });
       return;
@@ -97,6 +97,7 @@ export function requireRole(...allowedRoles: string[]) {
 
     next();
   };
+  return Object.assign(handler, { roles: allowedRoles }); // read by openapi.ts
 }
 
 /**

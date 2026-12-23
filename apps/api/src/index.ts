@@ -5,21 +5,19 @@ import { MulterError } from "multer";
 import cookieParser from "cookie-parser";
 import { rateLimit } from "express-rate-limit";
 import { prisma } from "@provenance/db";
-import authRoutes from "./routes/auth.js";
-import candidateRoutes from "./routes/candidate.js";
-import documentRoutes from "./routes/documents.js";
-import adminRoutes from "./routes/admin.js";
-import issuerRoutes from "./routes/issuer.js";
-import publicRoutes from "./routes/public.js";
 import { startAnalysisQueue, stopAnalysisQueue } from "./services/analysis-queue.js";
 import { recordSecurityEvent } from "./services/security-logger.js";
 import { checkRasterizerAvailability } from "./services/pdf-rasterizer.js";
+import { flushLogs, log, logRequests } from "./lib/log.js";
+import { MOUNTS, openApiDocument } from "./openapi.js";
+import { startCleanUp } from "./services/retention.js";
 
 const app = express();
 
 
 // Trust first proxy (reverse proxy / load balancer like Nginx, Cloudflare, Render, AWS ALB)
 app.set("trust proxy", 1);
+app.use(logRequests);
 
 const allowedOrigins = env.CORS_ORIGIN
   .split(",")
@@ -92,12 +90,13 @@ const authLimiter = rateLimit({
   },
 });
 
-app.use("/auth", authLimiter, authRoutes);
-app.use("/candidate", candidateRoutes);
-app.use("/documents", documentRoutes);
-app.use("/admin", adminRoutes);
-app.use("/issuer", issuerRoutes);
-app.use("/", publicRoutes);
+app.use("/auth", authLimiter);
+for (const [path, router] of MOUNTS) app.use(path, router);
+
+let openApi: ReturnType<typeof openApiDocument> | undefined;
+app.get("/openapi.json", (_req: Request, res: Response) => {
+  res.json((openApi ??= openApiDocument()));
+});
 
 app.get("/health", async (_req: Request, res: Response) => {
   try {
@@ -105,7 +104,7 @@ app.get("/health", async (_req: Request, res: Response) => {
     await prisma.$queryRaw`SELECT 1`;
     res.status(200).json({ status: "ok", db: "connected" });
   } catch (error) {
-    console.error("Health check database error:", error);
+    log.error("Health check database error:", error);
     res.status(500).json({
       status: "error",
       message: "Service unavailable",
@@ -125,7 +124,7 @@ app.use((err: any, _req: Request, res: Response, _next: express.NextFunction) =>
     res.status(err.status).json({ error: "The request could not be read" });
     return;
   }
-  console.error("Unhandled application error:", err);
+  log.error("Unhandled application error:", err);
   res.status(500).json({ error: "Internal server error" });
 });
 
@@ -133,13 +132,14 @@ app.use((err: any, _req: Request, res: Response, _next: express.NextFunction) =>
 if (require.main === module) {
   const server = app.listen(env.PORT, (err) => {
     if (err) throw err; // Express 5 reports listen failures (e.g. port in use) here
-    console.log(`API server running on port ${env.PORT}`);
+    log.info(`API server running on port ${env.PORT}`);
     startAnalysisQueue();
+    startCleanUp();
     const rast = checkRasterizerAvailability();
     if (!rast.available) {
-      console.warn("[WARN] No PDF rasterizer found (neither 'pdftoppm' nor 'sips' is in PATH). PDF visual analysis and OCR fallback will fail.");
+      log.warn("No PDF rasterizer found (neither 'pdftoppm' nor 'sips' is in PATH). PDF visual analysis and OCR fallback will fail.");
     } else {
-      console.log(`[INFO] PDF rasterization engine active: ${rast.engine}`);
+      log.info(`PDF rasterization engine active: ${rast.engine}`);
     }
   });
 
@@ -148,7 +148,7 @@ if (require.main === module) {
   process.once("SIGTERM", async () => {
     setTimeout(() => process.exit(0), 25_000).unref();
     await Promise.all([new Promise((resolve) => server.close(resolve)), stopAnalysisQueue()]);
-    await prisma.$disconnect();
+    await Promise.all([prisma.$disconnect(), flushLogs()]);
     process.exit(0);
   });
 }

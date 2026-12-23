@@ -20,6 +20,10 @@ const schema = z
     MAIL_FROM: z.string().default("Provenance <no-reply@localhost>"),
     // Only for the domain-proof lookup. Unset uses the system resolver.
     DNS_SERVER: z.string().optional(),
+    LOG_LEVEL: z.enum(["debug", "info", "warn", "error", "silent"]).optional(),
+    SENTRY_DSN: z.url().optional(),
+    // Delete uploaded files this many days after the institution's decision. Unset keeps them.
+    DOCUMENT_RETENTION_DAYS: z.coerce.number().int().min(1).optional(),
     STORAGE_DIR: z.string().optional(),
     S3_BUCKET: z.string().optional(),
     S3_ENDPOINT: z.url().optional(),

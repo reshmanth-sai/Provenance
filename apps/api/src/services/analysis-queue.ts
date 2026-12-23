@@ -3,7 +3,9 @@ import os from "os";
 import path from "path";
 import { prisma } from "@provenance/db";
 import { runDocumentAnalysisPipeline } from "./analysis-pipeline.js";
-import { getObject } from "./file-storage.js";
+import { getObject, putObject } from "./file-storage.js";
+import { renderPages } from "./previews.js";
+import { log } from "../lib/log.js";
 
 /**
  * Background document analysis. The queue is the Document table itself, so queued work survives
@@ -70,6 +72,11 @@ async function analyse(id: string, attempt: number): Promise<void> {
       issuerId: credential.issuerId,
     });
 
+    const rendered = document.originalMimeType === "application/pdf" ? await renderPages(filePath, dir) : null;
+    // Same names on every attempt, so a retry overwrites instead of leaving files behind.
+    const previewKeys = (rendered?.pages ?? []).map((_, i) => `${path.parse(document.storageKey).name}-page-${i + 1}.jpg`);
+    for (const [i, page] of (rendered?.pages ?? []).entries()) await putObject(previewKeys[i], page, "image/jpeg");
+
     await prisma.$transaction(async (tx) => {
       // Only the current attempt may write: a worker that lost its lease must not add a second set of results.
       const { count } = await tx.document.updateMany({
@@ -79,7 +86,8 @@ async function analyse(id: string, attempt: number): Promise<void> {
           metadata: result.metadata,
           canonicalContentHash: result.canonicalContentHash,
           phash: result.phash,
-          ocrText: result.ocrText,
+          previewKeys,
+          pageCount: rendered?.pageCount,
           ocrConfidence: result.ocrConfidence,
         },
       });
@@ -100,7 +108,7 @@ async function worker(): Promise<void> {
       await analyse(id, attempt);
     } catch (error) {
       const failed = attempt >= MAX_ATTEMPTS;
-      console.error(`[ANALYSIS] ${id} attempt ${attempt}/${MAX_ATTEMPTS} failed:`, (error as Error).message);
+      log.error(`[ANALYSIS] ${id} attempt ${attempt}/${MAX_ATTEMPTS} failed:`, error);
       await prisma.document.updateMany({
         where: { id, analysisStatus: "processing", analysisAttempts: attempt },
         data: { analysisStatus: failed ? "failed" : "queued" },
@@ -121,7 +129,7 @@ export function wakeAnalysisQueue(): void {
     running++;
     worker()
       .catch((error) => {
-        console.error("[ANALYSIS] queue error:", error.message);
+        log.error("[ANALYSIS] queue error:", error);
         recoverLater(); // the database was unreachable, so a job may be stuck until its lease runs out
       })
       .finally(() => {
@@ -151,7 +159,7 @@ export async function recoverAnalysisQueue(): Promise<void> {
 
 function recover(): void {
   recoverAnalysisQueue().catch((error) => {
-    console.error("[ANALYSIS] recovery failed:", error.message);
+    log.error("[ANALYSIS] recovery failed:", error);
     recoverLater();
   });
 }

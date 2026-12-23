@@ -114,7 +114,7 @@ async function s3Request(client: AwsClient, method: string, key: string, init: R
 
 const localPath = (key: string) => path.join(getUploadsDir(), path.basename(key));
 
-async function putObject(key: string, body: Buffer, contentType: string): Promise<void> {
+export async function putObject(key: string, body: Buffer, contentType: string): Promise<void> {
   if (s3) {
     const res = await s3Request(s3, "PUT", key, { body: new Uint8Array(body), headers: { "content-type": contentType } });
     if (!res.ok) throw new Error(`Storage bucket "${env.S3_BUCKET}" not found`);

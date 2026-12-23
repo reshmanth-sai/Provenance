@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
+import { PDFDocument } from "pdf-lib";
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error("Set TEST_DATABASE_URL to a disposable Postgres database");
@@ -231,8 +232,8 @@ function upload(token: string, issuer: string, file = PNG, extra: Record<string,
 }
 
 /** Uploads and waits for the background checks. */
-async function uploadAndCheck(token: string, issuer: string) {
-  const { status, json } = await upload(token, issuer);
+async function uploadAndCheck(token: string, issuer: string, file = PNG) {
+  const { status, json } = await upload(token, issuer, file);
   assert.equal(status, 201);
   return checked(token, json.document.id);
 }
@@ -563,6 +564,75 @@ test("an unproved application does not block the real institution", async () => 
   await call("POST", `/admin/institutions/${real.id}/reject`, undefined, { token: await admin() });
   assert.equal(await prove(real.token), 409, "a rejected application cannot take the domain back");
   assert.equal((await apply("again")).status, 201, "rejecting frees the domain");
+});
+
+test("a PDF is shown as page images, only to its institution", async () => {
+  const uni = await institution("pages");
+  const c = await candidate("pdf");
+  const pdf = await PDFDocument.create();
+  for (let i = 0; i < 12; i++) pdf.addPage([300, 400]).drawText(`Page ${i + 1}`);
+  const { document } = await uploadAndCheck(c.token, uni.name, Buffer.from(await pdf.save()));
+  assert.deepEqual([document.analysisStatus, document.pageCount, document.previewKeys.length], ["done", 12, 10]);
+
+  await call("POST", `/documents/${document.id}/request-verification`, undefined, { token: c.token });
+  const [request] = (await call("GET", "/issuer/verification-requests", undefined, { token: uni.token })).json.verificationRequests;
+  const page = (n: number | string, token = uni.token) =>
+    fetch(`${base}/issuer/verification-requests/${request.id}/pages/${n}`, { headers: { authorization: `Bearer ${token}` } });
+  const first = await page(1);
+  assert.deepEqual([first.status, first.headers.get("content-type")], [200, "image/jpeg"]);
+  assert.equal(Buffer.from(await first.arrayBuffer()).subarray(0, 2).toString("hex"), "ffd8");
+  for (const n of [0, 11, "x"]) assert.equal((await page(n)).status, 404);
+  assert.equal((await page(1, (await institution("pages2")).token)).status, 404);
+});
+
+test("files are deleted a set time after the decision, and the rest stays", async () => {
+  const { deleteOldFiles } = await import("../src/services/retention.js");
+  const { getObject } = await import("../src/services/file-storage.js");
+  const uni = await institution("retain");
+  const c = await candidate("retained");
+  const { document } = await uploadAndCheck(c.token, uni.name);
+  const ask = () => call("POST", `/documents/${document.id}/request-verification`, undefined, { token: c.token });
+  const kept = async () => (await getObject(document.storageKey)) !== null;
+  await ask();
+  await deleteOldFiles(0);
+  assert.ok(await kept(), "a file waiting for a decision is never deleted");
+
+  const [request] = (await call("GET", "/issuer/verification-requests", undefined, { token: uni.token })).json.verificationRequests;
+  await call("POST", `/issuer/verification-requests/${request.id}/reject`, { rejectionReason: "No" }, { token: uni.token });
+  await deleteOldFiles(1);
+  assert.ok(await kept(), "too early");
+  await db.prisma.verificationRequest.update({ where: { id: request.id }, data: { resolvedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) } });
+  assert.ok((await deleteOldFiles(1)) >= 1);
+  assert.equal(await kept(), false);
+  assert.equal((await call("GET", `/issuer/verification-requests/${request.id}/document`, undefined, { token: uni.token })).status, 410);
+  assert.equal((await ask()).status, 409, "there is nothing left to review");
+  assert.equal((await call("GET", "/candidate/credentials", undefined, { token: c.token })).json.credentials.length, 1);
+});
+
+test("the database protects the hash chain and refuses unknown values", async () => {
+  const uni = await institution("strict");
+  await call("POST", "/issuer/credentials", { candidateEmail: mail("chained"), credentialType: "Degree", credentialTitle: "BSc" }, { token: uni.token });
+  const event = await db.prisma.credentialEvent.findFirstOrThrow({ where: { issuerId: uni.id } });
+  await assert.rejects(db.prisma.credential.delete({ where: { id: event.credentialId } }));
+  await assert.rejects(db.prisma.user.delete({ where: { id: event.createdBy } }));
+  await assert.rejects(db.prisma.issuer.delete({ where: { id: uni.id } }));
+  await assert.rejects(db.prisma.$executeRaw`UPDATE "Issuer" SET "status" = 'aproved' WHERE "id" = ${uni.id}`);
+  assert.equal((await call("GET", "/admin/institutions?status=aproved", undefined, { token: await admin() })).status, 400);
+});
+
+test("the API description covers every route and its guards", async () => {
+  const { listOperations, summaryFor } = await import("../src/openapi.js");
+  const operations = listOperations();
+  assert.deepEqual(operations.filter((o) => !summaryFor(o)).map((o) => `${o.method} ${o.path}`), []);
+  // Reached with no token: everything the document marks as protected must refuse, and nothing else may.
+  for (const op of operations) {
+    const { status } = await call(op.method, op.path.replace(/\{\w+\}/g, "x"), op.method === "GET" || op.method === "DELETE" ? undefined : {});
+    if (op.path === "/auth/refresh") continue; // needs the cookie instead
+    assert.equal(status === 401, op.signedIn, `${op.method} ${op.path} answered ${status}`);
+  }
+  const { json } = await call("GET", "/openapi.json");
+  assert.equal(json.paths["/issuer/credentials"].post.requestBody.content["application/json"].schema.required.includes("candidateEmail"), true);
+  assert.match(json.paths["/admin/users"].get.description, /platform_admin/);
 });
 
 test("registering someone else's address does not capture their credentials", async () => {

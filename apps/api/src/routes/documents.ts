@@ -1,13 +1,14 @@
 import { Router, Request, Response } from "express";
 import multer from "multer";
 import { rateLimit } from "express-rate-limit";
-import { prisma } from "@provenance/db";
+import { prisma, type CredentialStatus } from "@provenance/db";
 import { sendError, validateBody } from "../lib/http.js";
 import { selfUploadBody } from "../lib/schemas.js";
 import { authenticateToken, requireRole } from "../middleware/auth.js";
 import { deleteObject, InvalidFileError, validateAndStoreFile } from "../services/file-storage.js";
 import { wakeAnalysisQueue } from "../services/analysis-queue.js";
 import { recordSecurityEvent } from "../services/security-logger.js";
+import { log } from "../lib/log.js";
 
 const router = Router();
 const upload = multer({
@@ -173,7 +174,7 @@ router.get("/", async (req: Request, res: Response): Promise<void> => {
 
     res.status(200).json({ documents: result });
   } catch (error) {
-    console.error("Get documents error:", error);
+    log.error("Get documents error:", error);
     res.status(500).json({ error: "Failed to fetch documents" });
   }
 });
@@ -207,7 +208,7 @@ router.get("/:id", async (req: Request<{ id: string }>, res: Response): Promise<
       analyses,
     });
   } catch (error) {
-    console.error("Get document error:", error);
+    log.error("Get document error:", error);
     res.status(500).json({ error: "Failed to fetch document" });
   }
 });
@@ -249,9 +250,14 @@ router.post("/:id/request-verification", async (req: Request<{ id: string }>, re
       return;
     }
 
+    if (document.filesDeletedAt) {
+      res.status(409).json({ error: "This file was deleted after its retention period. Upload it again to request verification." });
+      return;
+    }
+
     // Only unverified or previously rejected credentials can be (re)submitted. A revoked
     // credential must never be pushed back into the queue.
-    const REQUESTABLE = ["unverified", "rejected"];
+    const REQUESTABLE: CredentialStatus[] = ["unverified", "rejected"];
     if (!REQUESTABLE.includes(credential.status)) {
       res.status(409).json({
         error: `A credential with status '${credential.status}' cannot be submitted for verification.`,
@@ -270,7 +276,7 @@ router.post("/:id/request-verification", async (req: Request<{ id: string }>, re
         // Conditional update inside the transaction: two concurrent clicks create one request.
         const result = await prisma.$transaction(async (tx) => {
           const claimed = await tx.credential.updateMany({
-            where: { id: credential.id, candidateId, status: { in: REQUESTABLE } },
+            where: { id: credential.id, candidateId, status: { in: REQUESTABLE }, document: { filesDeletedAt: null } },
             data: { status: "pending" },
           });
           if (claimed.count === 0) return null;
@@ -327,7 +333,7 @@ router.post("/:id/request-verification", async (req: Request<{ id: string }>, re
       credential: currentCredential,
     });
   } catch (error) {
-    console.error("Request verification error:", error);
+    log.error("Request verification error:", error);
     res.status(500).json({ error: "Failed to request verification" });
   }
 });

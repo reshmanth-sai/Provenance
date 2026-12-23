@@ -59,13 +59,13 @@ export interface PipelineResult {
   metadata: Record<string, any>;
   canonicalContentHash: string;
   phash: string | null;
-  ocrText: string | null;
   ocrConfidence: number | null;
   analyses: SignalItem[];
   overallSeverity: "low_concern" | "review_recommended" | "inconclusive";
 }
 
 import { PDFDocument } from "pdf-lib";
+import { log } from "../lib/log.js";
 
 /**
  * Extracts raw PDF metadata from buffer including /Producer, /Creator, /CreationDate, /ModDate.
@@ -209,7 +209,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
       creationDate = pdfMeta.creationDate;
       modDate = pdfMeta.modDate;
     } catch (e) {
-      console.warn("PDF metadata extraction error:", e);
+      log.warn("PDF metadata extraction error:", e);
     }
   } else if (["image/png", "image/jpeg", "image/webp"].includes(file.mimeType)) {
     try {
@@ -218,7 +218,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
       creationDate = imgMeta.creationDate;
       modDate = imgMeta.modDate;
     } catch (e) {
-      console.warn("Image metadata extraction error:", e);
+      log.warn("Image metadata extraction error:", e);
     }
   }
 
@@ -305,7 +305,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
         });
       }
     } catch (e) {
-      console.warn("PDF structural analysis error:", e);
+      log.warn("PDF structural analysis error:", e);
     }
   }
 
@@ -362,7 +362,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
       }
     }
   } catch (e) {
-    console.warn("Exact duplicate check error:", e);
+    log.warn("Exact duplicate check error:", e);
   }
 
   // 2. Perceptual Hash + Near-Duplicate Comparison
@@ -427,7 +427,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
         }
       }
     } catch (e) {
-      console.warn("Near-duplicate comparison error:", e);
+      log.warn("Near-duplicate comparison error:", e);
     }
   }
 
@@ -442,7 +442,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
     try {
       extractedText = await extractTextFromPdf(file.filePath);
     } catch (e) {
-      console.warn("PDF text extraction error:", e);
+      log.warn("PDF text extraction error:", e);
     }
   }
 
@@ -461,7 +461,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
         fs.writeFileSync(tempOcrPng, rasterBuffer);
         ocrInputPath = tempOcrPng;
       } catch (rastErr) {
-        console.warn("PDF rasterization failed during OCR fallback:", rastErr);
+        log.warn("PDF rasterization failed during OCR fallback:", rastErr);
         rasterizationFailed = true;
         signals.push({
           signalType: "document_rendering_failed",
@@ -481,7 +481,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
         extractedText = ocrRes.text;
         ocrConfidence = ocrRes.confidence;
       } catch (e) {
-        console.warn("OCR fallback error:", e);
+        log.warn("OCR fallback error:", e);
         extractionFailed = true;
       } finally {
         if (tempOcrPng && fs.existsSync(tempOcrPng)) {
@@ -630,7 +630,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
       signals.push(lookupSignal);
     }
   } catch (lookupErr) {
-    console.warn("Issuer verification lookup caught error:", lookupErr);
+    log.warn("Issuer verification lookup caught error:", lookupErr);
     signals.push({
       signalType: "issuer_lookup_unavailable",
       signalValue: {
@@ -661,7 +661,6 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
     metadata: extractedMetadata,
     canonicalContentHash,
     phash,
-    ocrText: extractedText,
     ocrConfidence,
     analyses: signals,
     overallSeverity,

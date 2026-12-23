@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { env } from "../env.js";
+import { log } from "../lib/log.js";
 
 export interface Mail {
   to: string;
@@ -23,6 +24,7 @@ export function sendMail(mail: Mail): void {
     return;
   }
   if (!transport) {
+    // Plain text, not a JSON line, so the link can be copied from the terminal.
     console.log(`[MAIL] To: ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n`);
     return;
   }
@@ -33,7 +35,7 @@ async function deliver(mail: Mail, attempt = 1): Promise<void> {
   try {
     await transport!.sendMail({ from: env.MAIL_FROM, ...mail });
   } catch (err) {
-    console.error(`[MAIL] Attempt ${attempt}/3 failed: ${mail.subject}:`, (err as Error).message);
+    log.error(`[MAIL] Attempt ${attempt}/3 failed: ${mail.subject}:`, err);
     if (attempt < 3) setTimeout(() => void deliver(mail, attempt + 1), attempt * 30_000).unref();
   }
 }

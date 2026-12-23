@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
+import { log } from "./log.js";
 
 /** Thrown inside a transaction to roll it back and answer with an HTTP error. */
 export class HttpError extends Error {
@@ -18,13 +19,13 @@ export function sendError(res: Response, error: unknown, fallback: string): void
     res.status(409).json({ error: "That record already exists" });
     return;
   }
-  console.error(fallback, error);
+  log.error(fallback, error);
   res.status(500).json({ error: fallback });
 }
 
 /** Rejects a bad body with 400 and replaces req.body with the parsed value, so unknown keys never reach a handler. */
 export function validateBody(schema: z.ZodType) {
-  return (req: Request, res: Response, next: NextFunction): void => {
+  const handler = (req: Request, res: Response, next: NextFunction): void => {
     const parsed = schema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0].message });
@@ -33,4 +34,5 @@ export function validateBody(schema: z.ZodType) {
     req.body = parsed.data;
     next();
   };
+  return Object.assign(handler, { bodySchema: schema }); // read by openapi.ts
 }

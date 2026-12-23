@@ -16,6 +16,7 @@ import { assertInvitable, consumeToken, hashToken, sendPasswordResetEmail, sendV
 import { recordSecurityEvent } from "../services/security-logger.js";
 import { readSessionId, refreshCookieOptions, sessionResponse, startSession } from "../services/session.js";
 import passkeyRoutes from "./passkeys.js";
+import { log } from "../lib/log.js";
 
 // Only an early, clear message: the DNS proof is what really stops these.
 const FREEMAIL_DOMAINS = new Set([
@@ -245,7 +246,7 @@ router.post("/forgot-password", validateBody(forgotPasswordBody), mailLimiter, (
   prisma.user
     .findUnique({ where: { email: req.body.email } })
     .then((user) => user && sendPasswordResetEmail(user))
-    .catch((error) => console.error("Password reset email error:", error));
+    .catch((error) => log.error("Password reset email error:", error));
 });
 
 // POST /auth/reset-password: also proves the mailbox, and signs out every session.

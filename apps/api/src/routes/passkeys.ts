@@ -16,6 +16,7 @@ import type { TxClient } from "../services/hash-chain.js";
 import { sendMail } from "../services/mailer.js";
 import { recordSecurityEvent } from "../services/security-logger.js";
 import { startSession } from "../services/session.js";
+import { log } from "../lib/log.js";
 
 /** Passkeys are the second step of signing in for institution staff and platform admins. */
 const router = Router();
@@ -127,7 +128,7 @@ router.post("/register", validateBody(passkeyRegisterBody), async (req: Request,
       expectedRPID: rpID,
       requireUserVerification: true,
     }).catch((error) => {
-      console.error("[PASSKEY] registration refused:", error.message);
+      log.warn("[PASSKEY] registration refused:", error);
       return null;
     });
     if (!result?.verified) throw new HttpError(400, "The passkey could not be created. Please try again.");
@@ -185,7 +186,7 @@ router.post("/authenticate", validateBody(passkeyAuthBody), async (req: Request,
         credential: { id: passkey.id, publicKey: new Uint8Array(passkey.publicKey), counter: Number(passkey.counter) },
         requireUserVerification: true,
       }).catch((error) => {
-        console.error("[PASSKEY] check refused:", error.message);
+        log.warn("[PASSKEY] check refused:", error);
         return null;
       }));
     if (!passkey || !result?.verified) {

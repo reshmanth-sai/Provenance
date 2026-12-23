@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { prisma } from "@provenance/db";
 import { IssuerConnector, ConnectorLookupResult, ConnectorLookupOutcome, CodeSource } from "./types.js";
 import { SignalItem } from "../analysis-pipeline.js";
+import { log } from "../../lib/log.js";
 
 /**
  * Matches a parsed name against a candidate's profile name using
@@ -63,7 +64,7 @@ export async function executeIssuerLookup(params: {
 
   // Control 1: Global kill switch
   if (process.env.ISSUER_LOOKUP_ENABLED === "false") {
-    console.log(`[ISSUER-LOOKUP] Skipped: ISSUER_LOOKUP_ENABLED is set to false`);
+    log.info(`[ISSUER-LOOKUP] Skipped: ISSUER_LOOKUP_ENABLED is set to false`);
     return {
       outcome: "unavailable",
       httpStatus: null,
@@ -74,7 +75,7 @@ export async function executeIssuerLookup(params: {
 
   // Control 2: Pre-request strict code validation
   if (!connector.codePattern.test(code)) {
-    console.warn(`[ISSUER-LOOKUP] Rejected: Code '${code}' failed pre-request pattern validation`);
+    log.warn(`[ISSUER-LOOKUP] Rejected: the code failed pre-request pattern validation`);
     return {
       outcome: "unavailable",
       httpStatus: null,
@@ -96,7 +97,7 @@ export async function executeIssuerLookup(params: {
     });
 
     if (cached) {
-      console.log(`[ISSUER-LOOKUP] Cache hit for ${connector.id}:${code} (outcome: ${cached.outcome}, checkedAt: ${cached.checkedAt.toISOString()})`);
+      log.info(`[ISSUER-LOOKUP] Cache hit for ${connector.id} (outcome: ${cached.outcome}, checkedAt: ${cached.checkedAt.toISOString()})`);
       if (documentId) {
         try {
           await prisma.issuerLookup.create({
@@ -111,7 +112,7 @@ export async function executeIssuerLookup(params: {
             },
           });
         } catch (saveErr) {
-          console.warn("[ISSUER-LOOKUP] Error recording cached IssuerLookup record:", saveErr);
+          log.warn("[ISSUER-LOOKUP] Error recording cached IssuerLookup record:", saveErr);
         }
       }
       return {
@@ -123,12 +124,12 @@ export async function executeIssuerLookup(params: {
       };
     }
   } catch (dbErr) {
-    console.warn("[ISSUER-LOOKUP] Cache lookup error:", dbErr);
+    log.warn("[ISSUER-LOOKUP] Cache lookup error:", dbErr);
   }
 
   // Budget Enforcement: Check if outbound request budget is exhausted
   if (budget && budget.outboundRequestCount >= budget.maxOutboundRequests) {
-    console.warn(`[ISSUER-LOOKUP] Outbound request budget exhausted (${budget.outboundRequestCount}/${budget.maxOutboundRequests}). Skipping network request for '${code}'`);
+    log.warn(`[ISSUER-LOOKUP] Outbound request budget exhausted (${budget.outboundRequestCount}/${budget.maxOutboundRequests}). Skipping network request`);
     return {
       outcome: "unavailable",
       httpStatus: null,
@@ -149,7 +150,7 @@ export async function executeIssuerLookup(params: {
   for (const template of templatesToTry) {
     // Check budget before attempting next template
     if (budget && budget.outboundRequestCount >= budget.maxOutboundRequests) {
-      console.warn(`[ISSUER-LOOKUP] Outbound request budget limit reached (${budget.outboundRequestCount}/${budget.maxOutboundRequests})`);
+      log.warn(`[ISSUER-LOOKUP] Outbound request budget limit reached (${budget.outboundRequestCount}/${budget.maxOutboundRequests})`);
       break;
     }
 
@@ -162,14 +163,14 @@ export async function executeIssuerLookup(params: {
     while (redirectHops <= maxHops) {
       // Control 5: Host and HTTPS scheme assertion on EVERY hop
       if (currentUrl.host !== connector.host || currentUrl.protocol !== "https:") {
-        console.warn(`[ISSUER-LOOKUP] SSRF safety violation: destination '${currentUrl.host}' does not match connector host '${connector.host}' or protocol '${currentUrl.protocol}'`);
+        log.warn(`[ISSUER-LOOKUP] SSRF safety violation: destination '${currentUrl.host}' does not match connector host '${connector.host}' or protocol '${currentUrl.protocol}'`);
         finalOutcome = "unavailable";
         break;
       }
 
       // Check budget before dispatching HTTP request
       if (budget && budget.outboundRequestCount >= budget.maxOutboundRequests) {
-        console.warn(`[ISSUER-LOOKUP] Outbound request budget limit reached before hop ${redirectHops + 1}`);
+        log.warn(`[ISSUER-LOOKUP] Outbound request budget limit reached before hop ${redirectHops + 1}`);
         finalOutcome = "unavailable";
         break;
       }
@@ -198,7 +199,7 @@ export async function executeIssuerLookup(params: {
       } catch (reqErr: any) {
         clearTimeout(timeoutId);
         const durationMs = Date.now() - startTime;
-        console.warn(`[ISSUER-LOOKUP] Request error for ${currentUrl.pathname}: ${reqErr?.message || reqErr} (${durationMs}ms)`);
+        log.warn(`[ISSUER-LOOKUP] Request error for ${currentUrl.pathname}: ${reqErr?.message || reqErr} (${durationMs}ms)`);
         break;
       }
 
@@ -207,13 +208,13 @@ export async function executeIssuerLookup(params: {
       lastHttpStatus = response.status;
 
       // Control 8: Safe request logging (never log response bodies or private identifiers)
-      console.log(`[ISSUER-LOOKUP] ${new Date().toISOString()} | Host: ${connector.host} | Path: ${currentUrl.pathname} | Code source: ${codeSource} | Status: ${response.status} | Duration: ${durationMs}ms | Hop: ${redirectHops + 1} | Budget: ${budget ? `${budget.outboundRequestCount}/${budget.maxOutboundRequests}` : 'N/A'}`);
+      log.info(`[ISSUER-LOOKUP] ${new Date().toISOString()} | Host: ${connector.host} | Path: ${currentUrl.pathname} | Code source: ${codeSource} | Status: ${response.status} | Duration: ${durationMs}ms | Hop: ${redirectHops + 1} | Budget: ${budget ? `${budget.outboundRequestCount}/${budget.maxOutboundRequests}` : 'N/A'}`);
 
       // Handle Redirect (3xx) — Follow ONLY if same-host and under hop limit
       if (response.status >= 300 && response.status < 400) {
         const locationHeader = response.headers.get("location");
         if (!locationHeader) {
-          console.warn(`[ISSUER-LOOKUP] Redirect ${response.status} missing Location header`);
+          log.warn(`[ISSUER-LOOKUP] Redirect ${response.status} missing Location header`);
           break;
         }
 
@@ -221,13 +222,13 @@ export async function executeIssuerLookup(params: {
         try {
           nextUrl = new URL(locationHeader, currentUrl);
         } catch {
-          console.warn(`[ISSUER-LOOKUP] Redirect ${response.status} has an unparseable Location header`);
+          log.warn(`[ISSUER-LOOKUP] Redirect ${response.status} has an unparseable Location header`);
           break;
         }
 
         // Re-assert exact host equality and https
         if (nextUrl.host !== connector.host || nextUrl.protocol !== "https:") {
-          console.warn(`[ISSUER-LOOKUP] Aborting redirect to foreign destination: ${nextUrl.toString()}`);
+          log.warn(`[ISSUER-LOOKUP] Aborting redirect to foreign destination: ${nextUrl.toString()}`);
           finalOutcome = "unavailable";
           break;
         }
@@ -235,7 +236,7 @@ export async function executeIssuerLookup(params: {
         currentUrl = nextUrl;
         redirectHops++;
         if (redirectHops > maxHops) {
-          console.warn(`[ISSUER-LOOKUP] Exceeded maximum redirect hop limit (${maxHops})`);
+          log.warn(`[ISSUER-LOOKUP] Exceeded maximum redirect hop limit (${maxHops})`);
           break;
         }
         continue;
@@ -300,7 +301,7 @@ export async function executeIssuerLookup(params: {
         },
       });
     } catch (saveErr) {
-      console.warn("[ISSUER-LOOKUP] Error saving IssuerLookup record:", saveErr);
+      log.warn("[ISSUER-LOOKUP] Error saving IssuerLookup record:", saveErr);
     }
   }
 

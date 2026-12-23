@@ -3,9 +3,9 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import DocumentViewer from "../../../../components/DocumentViewer";
 import { useAuth } from "../../../../context/AuthContext";
 import {
-  FileText,
   ShieldCheck,
   CheckCircle2,
   XCircle,
@@ -13,7 +13,6 @@ import {
   HelpCircle,
   Info,
   ArrowLeft,
-  Download,
   User,
   Building2,
   Calendar,
@@ -33,9 +32,11 @@ interface VerificationRequestDetail {
     certificateNumber: string | null;
     document?: {
       id: string;
-      storageKey: string;
       analysisStatus: string;
       originalMimeType: string;
+      previewKeys: string[];
+      pageCount: number | null;
+      filesDeletedAt: string | null;
       rawFileHash: string;
       analyses: Array<{
         id: string;
@@ -70,11 +71,6 @@ export default function VerificationDetailView() {
   const [loading, setLoading] = useState(true);
   const [submittingAction, setSubmittingAction] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  // The file is fetched with the Authorization header and shown from a blob: URL,
-  // so the access token never appears in a URL, log or browser history.
-  const [documentUrl, setDocumentUrl] = useState<string | null>(null);
-  const [documentError, setDocumentError] = useState(false);
-
   const loadDetail = useCallback(async () => {
     try {
       const res = await apiFetch(`/issuer/verification-requests/${requestId}`);
@@ -99,33 +95,6 @@ export default function VerificationDetailView() {
       loadDetail();
     }
   }, [user, isLoading, router, loadDetail]);
-
-  const hasDocument = Boolean(request?.credential.document);
-  useEffect(() => {
-    if (!hasDocument) return;
-    let objectUrl: string | null = null;
-    let cancelled = false;
-    apiFetch(`/issuer/verification-requests/${requestId}/document`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const raw = await res.blob();
-        // Only render types the upload validator accepts; anything else (e.g. text/html) could run script in our origin.
-        const type = raw.type.split(";")[0].trim();
-        if (!["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(type)) {
-          throw new Error(`Unexpected document type ${type || "unknown"}`);
-        }
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(new Blob([raw], { type }));
-        setDocumentUrl(objectUrl);
-      })
-      .catch(() => !cancelled && setDocumentError(true));
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-    // apiFetch is recreated when the token refreshes; the document only needs loading once per request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasDocument, requestId]);
 
   const handleApprove = async () => {
     if (!confirm("Are you sure you want to formally approve this credential and append an immutable event to your institution's hash chain?")) {
@@ -249,41 +218,7 @@ export default function VerificationDetailView() {
 
       {/* Side-by-Side Split Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Candidate Document Stream */}
-        <div className="lg:col-span-6 bg-surface-card rounded-2xl border border-gray-200 shadow-sm p-4 flex flex-col space-y-3">
-          <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-gray-700">
-              <FileText className="w-4 h-4 text-accent" />
-              <span>Candidate Uploaded Document</span>
-            </div>
-
-            <a
-              href={documentUrl ?? undefined}
-              aria-disabled={!documentUrl}
-              target="_blank"
-              rel="noopener"
-              download
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download File</span>
-            </a>
-          </div>
-
-          <div className="flex-1 min-h-[500px] bg-gray-100 rounded-xl overflow-hidden border border-gray-200 relative flex items-center justify-center">
-            {documentUrl ? (
-              <iframe
-                src={documentUrl}
-                title="Candidate Uploaded Document"
-                className="w-full h-full min-h-[500px] border-none rounded-xl"
-              />
-            ) : (
-              <p className="text-xs text-gray-500" role="status">
-                {documentError ? "The document could not be loaded." : "Loading document…"}
-              </p>
-            )}
-          </div>
-        </div>
+        <DocumentViewer requestId={requestId} document={credential.document} />
 
         {/* Right Column: Metadata & Deterministic Signals */}
         <div className="lg:col-span-6 space-y-6">

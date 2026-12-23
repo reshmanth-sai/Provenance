@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { API_BASE } from "../lib/config";
+import "../lib/report"; // on every page, so uncaught errors are reported
 
 export interface User {
   id: string;

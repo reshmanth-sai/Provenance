@@ -397,10 +397,10 @@ Estimates assume one developer working with AI help, and are rough.
 - [x] **Storage:** any S3-compatible bucket when `S3_BUCKET` is set, a local folder otherwise. Files are only read through the API after an access check, so there are no signed links to leak.
 - [x] **Background analysis:** non-blocking, with three tries, crash recovery and clean shutdown. The `Document` table is the queue and the API process is the worker. This replaces pg-boss, which polls all the time and would keep Neon awake. Move it to its own process when analysis load slows the API down.
 - [x] **Email retries:** three tries, in memory. An email still being retried when the process stops is lost; the user can ask for another.
-- [ ] **Preview images** for documents, instead of the PDF iframe (needed for iPhones).
-- [ ] **API docs:** OpenAPI generated from the zod schemas.
-- [ ] **Schema:** enums, constraints and retention.
-- [ ] **Observability:** pino plus Sentry.
+- [x] **Preview images:** the first 10 pages of a PDF are shown as images, with zoom and a download. The iframe is only a fallback for PDFs that cannot be rendered or were uploaded earlier.
+- [x] **API docs:** `GET /openapi.json`, generated from the real routes, guards and zod schemas. A test fails if a route is missing or its guard is wrong. Response bodies are not described yet.
+- [x] **Schema:** enums, one institution per account, checks, and a hash chain whose entries cannot be deleted. `DOCUMENT_RETENTION_DAYS` deletes uploaded files that long after the decision; document text is no longer stored. Deleting a whole account comes with the privacy centre (Phase 4).
+- [x] **Observability:** pino JSON logs with a request id, and optional Sentry for the API and the browser with all personal data switched off.
 
 **Done when:** uploads survive a redeploy; one slow OCR does not slow other users; CI is green on every PR.
 

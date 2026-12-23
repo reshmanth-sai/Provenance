@@ -1,0 +1,147 @@
+import type { Router } from "express";
+import { z } from "zod";
+import { authenticateToken } from "./middleware/auth.js";
+import adminRoutes from "./routes/admin.js";
+import authRoutes from "./routes/auth.js";
+import candidateRoutes from "./routes/candidate.js";
+import documentRoutes from "./routes/documents.js";
+import issuerRoutes from "./routes/issuer.js";
+import passkeyRoutes from "./routes/passkeys.js";
+import publicRoutes from "./routes/public.js";
+import teamRoutes from "./routes/team.js";
+
+/** Where each router is mounted. index.ts mounts from this list too, so the docs cannot disagree with it. */
+export const MOUNTS: Array<[string, Router]> = [
+  ["/auth", authRoutes],
+  ["/candidate", candidateRoutes],
+  ["/documents", documentRoutes],
+  ["/admin", adminRoutes],
+  ["/issuer", issuerRoutes],
+  ["/", publicRoutes],
+];
+const NESTED = new Map<unknown, string>([[passkeyRoutes, "/passkeys"], [teamRoutes, "/team"]]);
+
+/** The only hand-written part. A test fails if a route is missing here. */
+const SUMMARIES: Record<string, string> = {
+  "GET /auth/passkeys": "List your passkeys and count unused recovery codes",
+  "POST /auth/passkeys/register/options": "Start creating a passkey",
+  "POST /auth/passkeys/register": "Finish creating a passkey. The first one returns recovery codes",
+  "POST /auth/passkeys/authenticate/options": "Start the passkey step of signing in",
+  "POST /auth/passkeys/authenticate": "Finish the passkey step of signing in",
+  "POST /auth/passkeys/recover": "Use a recovery code instead of a passkey",
+  "POST /auth/passkeys/recovery-codes": "Replace your recovery codes",
+  "DELETE /auth/passkeys/{id}": "Remove a passkey",
+  "POST /auth/register": "Create a candidate account",
+  "POST /auth/register-institution": "Apply to register an institution",
+  "POST /auth/login": "Sign in with email and password. Staff and admins then need a passkey",
+  "POST /auth/refresh": "Get a new access token using the refresh cookie",
+  "POST /auth/logout": "End this session",
+  "POST /auth/verify-email": "Confirm an email address with an emailed token",
+  "POST /auth/resend-verification": "Send the confirmation email again",
+  "POST /auth/forgot-password": "Email a password reset link",
+  "POST /auth/reset-password": "Set a new password with an emailed token",
+  "POST /auth/accept-invite": "Join an institution with an emailed token",
+  "GET /auth/me": "Who is signed in",
+  "GET /candidate/profile": "Your profile",
+  "PUT /candidate/profile": "Create or update your profile",
+  "GET /candidate/credentials": "Your credentials, including rejected ones",
+  "POST /documents/self-upload": "Upload a document as a credential. Checks run in the background",
+  "GET /documents": "Your documents",
+  "GET /documents/{id}": "One document and its check results",
+  "POST /documents/{id}/request-verification": "Ask the named institution to confirm a document",
+  "GET /admin/institutions": "List institutions",
+  "GET /admin/institutions/pending": "List institutions waiting for approval",
+  "POST /admin/institutions/{id}/approve": "Approve an institution whose domain is proved",
+  "POST /admin/institutions/{id}/reject": "Reject an institution",
+  "GET /admin/users": "List users",
+  "GET /admin/audit-log": "Audit log, newest first",
+  "GET /admin/stats": "Platform totals",
+  "GET /issuer/domain": "The DNS record that proves your domain, and its state",
+  "POST /issuer/domain/verify": "Look up the DNS record now",
+  "GET /issuer/team": "Members and open invitations",
+  "POST /issuer/team/invites": "Invite a colleague (owners)",
+  "DELETE /issuer/team/invites/{id}": "Cancel an invitation (owners)",
+  "DELETE /issuer/team/members/{id}": "Remove a colleague (owners)",
+  "GET /issuer/verification-requests": "Your institution's review queue",
+  "GET /issuer/verification-requests/{id}": "One request with its document's check results",
+  "GET /issuer/verification-requests/{id}/document": "The original file",
+  "GET /issuer/verification-requests/{id}/pages/{page}": "One page of a PDF as a JPEG image",
+  "POST /issuer/verification-requests/{id}/approve": "Confirm the credential and record it on the hash chain",
+  "POST /issuer/verification-requests/{id}/reject": "Refuse the request with a reason",
+  "GET /issuer/credentials": "Credentials linked to your institution",
+  "POST /issuer/credentials": "Issue a credential to an email address",
+  "POST /issuer/credentials/{id}/revoke": "Revoke a credential",
+  "GET /issuer/chain-audit": "Your hash chain, entry by entry",
+  "GET /issuer/chain/verify": "Check that your hash chain is intact",
+  "GET /u/{username}": "A candidate's public profile",
+  "GET /verify/{credentialId}": "Check a credential",
+  "GET /verify/{credentialId}/qr": "QR code for a credential's verify page",
+};
+
+interface Operation { method: string; path: string; roles: string[] | null; signedIn: boolean; body?: z.ZodType }
+
+/** Reads the routes, their role guards and their body schemas from the routers themselves. */
+export function listOperations(): Operation[] {
+  const found: Operation[] = [];
+  const walk = (router: Router, prefix: string, inherited: { roles: string[] | null; signedIn: boolean }) => {
+    let guard = inherited; // router.use() guards apply to what is declared after them
+    for (const layer of (router as any).stack) {
+      if (NESTED.has(layer.handle)) {
+        walk(layer.handle, prefix + NESTED.get(layer.handle), guard);
+        continue;
+      }
+      const handlers: any[] = layer.route ? layer.route.stack.map((l: any) => l.handle) : [layer.handle];
+      const own = {
+        signedIn: guard.signedIn || handlers.includes(authenticateToken),
+        roles: handlers.find((h) => h.roles)?.roles ?? guard.roles,
+      };
+      if (!layer.route) {
+        guard = own;
+        continue;
+      }
+      const path = (prefix + layer.route.path).replace(/\/{2,}/g, "/").replace(/(.)\/$/, "$1").replace(/:(\w+)/g, "{$1}");
+      const body = handlers.find((h) => h.bodySchema)?.bodySchema;
+      for (const method of Object.keys(layer.route.methods)) found.push({ method: method.toUpperCase(), path, ...own, body });
+    }
+  };
+  for (const [path, router] of MOUNTS) walk(router, path === "/" ? "" : path, { roles: null, signedIn: false });
+  return found;
+}
+
+export const summaryFor = (op: Operation): string | undefined => SUMMARIES[`${op.method} ${op.path}`];
+
+export function openApiDocument() {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const op of listOperations()) {
+    let content: Record<string, unknown> | undefined;
+    if (op.body) {
+      const { $schema: _dialect, ...schema } = z.toJSONSchema(op.body, { io: "input", unrepresentable: "any" }) as any;
+      if (op.path === "/documents/self-upload") {
+        schema.properties.file = { type: "string", format: "binary", description: "PDF, JPEG, PNG or WebP, up to 10 MB" };
+        schema.required = [...(schema.required ?? []), "file"];
+        content = { "multipart/form-data": { schema } };
+      } else content = { "application/json": { schema } };
+    }
+    (paths[op.path] ??= {})[op.method.toLowerCase()] = {
+      summary: summaryFor(op),
+      tags: [op.path.split("/")[1]],
+      ...(op.roles && { description: `Only for: ${op.roles.join(", ")}.` }),
+      ...(op.signedIn && { security: [{ accessToken: [] }] }),
+      parameters: [...op.path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({ name, in: "path", required: true, schema: { type: "string" } })),
+      ...(content && { requestBody: { required: true, content } }),
+      responses: {
+        "2XX": { description: "Success" },
+        default: { description: "Refused or failed", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+      },
+    };
+  }
+  return {
+    openapi: "3.1.0",
+    info: { title: "Provenance API", version: "0.1.0", description: "Request bodies are exact. Response bodies are not described yet." },
+    paths,
+    components: {
+      securitySchemes: { accessToken: { type: "http", scheme: "bearer", bearerFormat: "JWT" } },
+      schemas: { Error: { type: "object", required: ["error"], properties: { error: { type: "string" }, code: { type: "string" } } } },
+    },
+  };
+}

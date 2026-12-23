@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import Link from "next/link";
 import { AlertTriangle, RefreshCw, Home } from "lucide-react";
+import { reportError } from "../lib/report";
 
 export default function GlobalError({
   error,
@@ -12,7 +13,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error("Provenance application error caught by boundary:", error);
+    reportError(error);
   }, [error]);
 
   return (
@@ -26,7 +27,7 @@ export default function GlobalError({
         Something Went Wrong
       </h1>
       <p className="text-sm text-gray-600 max-w-md mx-auto mb-8 leading-relaxed">
-        An unexpected error occurred while loading this view. The issue has been recorded and integrity checks remain active.
+        This page could not be shown. Your data is not affected. Please try again.
       </p>
 
       <div className="flex flex-wrap items-center justify-center gap-3">

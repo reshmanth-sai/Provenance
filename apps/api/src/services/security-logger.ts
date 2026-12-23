@@ -1,5 +1,6 @@
 import { Request } from "express";
 import { prisma } from "@provenance/db";
+import { log } from "../lib/log.js";
 
 export type SecuritySeverity = "info" | "warning" | "security_alert";
 
@@ -58,17 +59,7 @@ export async function recordSecurityEvent(options: SecurityEventOptions): Promis
       },
     });
 
-    if (severity === "security_alert") {
-      console.warn(
-        `🚨 [SECURITY_ALERT] ${action} from IP=${ip} Path=${req?.originalUrl || "N/A"}:`,
-        JSON.stringify(enrichedMetadata)
-      );
-    } else if (severity === "warning") {
-      console.warn(
-        `⚠️  [SECURITY_WARNING] ${action} from IP=${ip}:`,
-        JSON.stringify(enrichedMetadata)
-      );
-    }
+    if (severity !== "info") log.warn({ action, severity, ip, ...enrichedMetadata }, "[SECURITY]");
 
     // Asynchronous webhook dispatch if configured
     const webhookUrl = process.env.SECURITY_ALERT_WEBHOOK_URL;
@@ -86,10 +77,10 @@ export async function recordSecurityEvent(options: SecurityEventOptions): Promis
           metadata: enrichedMetadata,
         }),
       }).catch((err) => {
-        console.error("Failed to dispatch security alert webhook:", err);
+        log.error("Failed to dispatch security alert webhook:", err);
       });
     }
   } catch (error) {
-    console.error("Failed to record security audit log:", error);
+    log.error("Failed to record security audit log:", error);
   }
 }

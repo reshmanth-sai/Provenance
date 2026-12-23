@@ -1,5 +1,5 @@
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
   url       = env("DATABASE_URL") // pooled (Neon "-pooler" host): app traffic
   directUrl = env("DATABASE_URL_UNPOOLED") // direct host: migrations, pg_dump (the pooler breaks them)
 }
@@ -12,7 +12,7 @@ model User {
   id                String                @id @default(uuid())
   email             String                @unique
   passwordHash      String
-  role              String                // candidate | issuer_staff | platform_admin
+  role              UserRole
   emailVerifiedAt   DateTime?
   createdAt         DateTime              @default(now())
   sessions          Session[]
@@ -74,7 +74,7 @@ model StaffInvite {
   issuerId  String
   issuer    Issuer   @relation(fields: [issuerId], references: [id], onDelete: Cascade)
   email     String
-  role      String // owner | staff
+  role      TeamRole
   tokenHash String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
@@ -84,10 +84,10 @@ model StaffInvite {
 
 /// Single-use emailed link. Only the SHA-256 of the token is stored.
 model EmailToken {
-  tokenHash String   @id
+  tokenHash String            @id
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  purpose   String // verify_email | reset_password
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   EmailTokenPurpose
   expiresAt DateTime
 
   @@index([userId, purpose])
@@ -108,7 +108,7 @@ model Issuer {
   name             String
   domain           String
   reservedDomain   String?               @unique // the domain, once proved or approved; unproved applications reserve nothing
-  status           String                @default("pending") // pending | approved | rejected
+  status           ReviewStatus          @default(pending)
   approvedBy       String?
   approver         User?                 @relation("IssuerApprover", fields: [approvedBy], references: [id], onDelete: SetNull)
   approvedAt       DateTime?
@@ -123,12 +123,14 @@ model Issuer {
 }
 
 model IssuerUser {
-  id       String @id @default(uuid())
+  id       String   @id @default(uuid())
   issuerId String
-  issuer   Issuer @relation(fields: [issuerId], references: [id], onDelete: Cascade)
+  issuer   Issuer   @relation(fields: [issuerId], references: [id], onDelete: Cascade)
   userId   String
-  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role     String @default("staff") // owner | staff
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role     TeamRole @default(staff)
+
+  @@unique([userId]) // one institution per account
 }
 
 model Document {
@@ -141,14 +143,16 @@ model Document {
   canonicalContentHash String?
   metadata             Json?
   phash                String?
-  ocrText              String?
   ocrConfidence        Float?
   c2paPresent          Boolean            @default(false)
   c2paManifest         Json?
   uploadedAt           DateTime           @default(now())
-  analysisStatus       String             @default("queued") // queued | processing | done | failed
+  analysisStatus       AnalysisStatus     @default(queued)
   analysisAttempts     Int                @default(0)
   analysisStartedAt    DateTime?
+  previewKeys          String[] // page images of a PDF, first pages only
+  pageCount            Int?
+  filesDeletedAt       DateTime? // the retention period ended; the check results stay
   analyses             DocumentAnalysis[]
   credentials          Credential[]
   issuerLookups        IssuerLookup[]
@@ -158,26 +162,26 @@ model Document {
 }
 
 model DocumentAnalysis {
-  id          String   @id @default(uuid())
+  id          String         @id @default(uuid())
   documentId  String
-  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document    Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
   signalType  String
   signalValue Json
-  severity    String   // low_concern | review_recommended | inconclusive
-  createdAt   DateTime @default(now())
+  severity    SignalSeverity
+  createdAt   DateTime       @default(now())
 }
 
 model IssuerLookup {
-  id          String   @id @default(uuid())
+  id          String            @id @default(uuid())
   documentId  String
-  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document    Document          @relation(fields: [documentId], references: [id], onDelete: Cascade)
   connectorId String
   code        String
-  codeSource  String?  // candidate_entered | ocr_exact | ocr_reconstructed
-  outcome     String   // name_match | name_mismatch | code_not_found | unavailable
+  codeSource  LookupCodeSource?
+  outcome     LookupOutcome
   httpStatus  Int?
-  rawNameHash String?  // SHA-256 hash of normalized parsed name (never plaintext)
-  checkedAt   DateTime @default(now())
+  rawNameHash String? // SHA-256 hash of normalized parsed name (never plaintext)
+  checkedAt   DateTime          @default(now())
 
   @@index([connectorId, code])
   @@index([documentId])
@@ -191,8 +195,8 @@ model Credential {
   issuer               Issuer?               @relation(fields: [issuerId], references: [id], onDelete: SetNull)
   documentId           String?
   document             Document?             @relation(fields: [documentId], references: [id], onDelete: SetNull)
-  source               String                // self_submitted | issuer_issued
-  status               String                @default("unverified") // unverified | pending | verified | rejected | revoked
+  source               CredentialSource
+  status               CredentialStatus      @default(unverified)
   credentialType       String
   credentialTitle      String
   claimedIssuerName    String?
@@ -204,64 +208,144 @@ model Credential {
 }
 
 model VerificationRequest {
-  id           String     @id @default(uuid())
-  credentialId String
-  credential   Credential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
-  candidateId  String
-  candidate    User       @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  issuerId     String
-  issuer       Issuer     @relation(fields: [issuerId], references: [id], onDelete: Cascade)
-  status       String     @default("pending") // pending | approved | rejected
-  requestedAt  DateTime   @default(now())
-  resolvedAt   DateTime?
-  resolvedBy   String?
-  resolver     User?      @relation("RequestResolver", fields: [resolvedBy], references: [id], onDelete: SetNull)
+  id              String       @id @default(uuid())
+  credentialId    String
+  credential      Credential   @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  candidateId     String
+  candidate       User         @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  issuerId        String
+  issuer          Issuer       @relation(fields: [issuerId], references: [id], onDelete: Cascade)
+  status          ReviewStatus @default(pending)
+  requestedAt     DateTime     @default(now())
+  resolvedAt      DateTime?
+  resolvedBy      String?
+  resolver        User?        @relation("RequestResolver", fields: [resolvedBy], references: [id], onDelete: SetNull)
   rejectionReason String?
 }
 
+/// The hash chain. Nothing it refers to can be deleted, because a missing entry breaks the chain.
 model CredentialEvent {
-  id            String     @id @default(uuid())
+  id            String         @id @default(uuid())
   credentialId  String
-  credential    Credential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  credential    Credential     @relation(fields: [credentialId], references: [id], onDelete: Restrict)
   issuerId      String
-  issuer        Issuer     @relation(fields: [issuerId], references: [id], onDelete: Cascade)
-  eventType     String     // issued | verified | rejected | revoked
+  issuer        Issuer         @relation(fields: [issuerId], references: [id], onDelete: Restrict)
+  eventType     ChainEventType
   canonicalData Json
   // v1: SHA-256(canonicalData) only. v2: SHA-256 over version, seq, prevHash and canonicalData,
   // so editing any entry breaks every later link.
   contentHash   String
   prevHash      String?
-  seq           Int        // position in this issuer's chain, starting at 1
-  hashVersion   Int        @default(1)
-  createdAt     DateTime   @default(now())
+  seq           Int // position in this issuer's chain, starting at 1
+  hashVersion   Int            @default(1)
+  createdAt     DateTime       @default(now())
   createdBy     String
-  creator       User       @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  creator       User           @relation(fields: [createdBy], references: [id], onDelete: Restrict)
 
   @@unique([issuerId, seq])
   @@index([issuerId, createdAt])
 }
 
 model InstitutionInvite {
-  id              String   @id @default(uuid())
+  id              String                  @id @default(uuid())
   invitedBy       String
-  inviter         User     @relation(fields: [invitedBy], references: [id], onDelete: Cascade)
+  inviter         User                    @relation(fields: [invitedBy], references: [id], onDelete: Cascade)
   institutionName String
   contactEmail    String?
-  status          String   @default("sent") // sent | joined
-  createdAt       DateTime @default(now())
+  status          InstitutionInviteStatus @default(sent)
+  createdAt       DateTime                @default(now())
 }
 
 model AuditLog {
-  id         String   @id @default(uuid())
+  id         String        @id @default(uuid())
   actorId    String?
-  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actor      User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
   action     String
   targetType String
   targetId   String?
-  severity   String   @default("info") // info | warning | security_alert
+  severity   AuditSeverity @default(info)
   ipAddress  String?
   metadata   Json?
-  createdAt  DateTime @default(now())
+  createdAt  DateTime      @default(now())
 
   @@index([severity, createdAt])
+}
+
+enum UserRole {
+  candidate
+  issuer_staff
+  platform_admin
+}
+
+enum ReviewStatus {
+  pending
+  approved
+  rejected
+}
+
+enum TeamRole {
+  owner
+  staff
+}
+
+enum AnalysisStatus {
+  queued
+  processing
+  done
+  failed
+}
+
+enum SignalSeverity {
+  low_concern
+  review_recommended
+  inconclusive
+}
+
+enum CredentialSource {
+  self_submitted
+  issuer_issued
+}
+
+enum CredentialStatus {
+  unverified
+  pending
+  verified
+  rejected
+  revoked
+}
+
+enum ChainEventType {
+  issued
+  verified
+  rejected
+  revoked
+}
+
+enum AuditSeverity {
+  info
+  warning
+  security_alert
+}
+
+enum LookupOutcome {
+  name_match
+  name_mismatch
+  code_not_found
+  unavailable
+}
+
+enum LookupCodeSource {
+  candidate_entered
+  ocr_exact
+  ocr_reconstructed
+}
+
+enum InstitutionInviteStatus {
+  sent
+  joined
+}
+
+enum EmailTokenPurpose {
+  verify_email
+  reset_password
 }

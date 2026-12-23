@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { prisma, type Issuer } from "@provenance/db";
+import { prisma, type Issuer, type TeamRole } from "@provenance/db";
 import { env } from "../env.js";
 import { HttpError } from "../lib/http.js";
 import { sendMail } from "./mailer.js";
@@ -71,7 +71,7 @@ export async function assertInvitable(tx: TxClient, email: string) {
   return user;
 }
 
-export async function sendInviteEmail(issuer: Issuer, email: string, role: string): Promise<void> {
+export async function sendInviteEmail(issuer: Issuer, email: string, role: TeamRole): Promise<void> {
   const token = crypto.randomBytes(32).toString("base64url");
   const data = { role, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + 7 * 24 * HOUR) };
   await prisma.staffInvite.upsert({

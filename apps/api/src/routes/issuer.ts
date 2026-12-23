@@ -9,65 +9,31 @@ import { appendChainEvent, verifyChain, verifyEvents } from "../services/hash-ch
 import teamRoutes from "./team.js";
 import { domainRecord, hasDomainRecord } from "../services/domain-proof.js";
 import { getObject } from "../services/file-storage.js";
+import { log } from "../lib/log.js";
 
 const router = Router();
 
-/**
- * GET /issuer/verification-requests/:id/document
- * Streams the candidate's uploaded file with the correct Content-Type for inline browser rendering.
- * Requires the Bearer header like every other endpoint; the web app fetches it into a blob URL.
- * Strictly gated: the verification request must belong to the caller's own issuer.
- */
-router.get(
-  "/verification-requests/:id/document",
-  authenticateToken,
-  requireRole("issuer_staff"),
-  requireApprovedIssuer,
-  async (req: Request<{ id: string }>, res: Response): Promise<void> => {
-    const issuerId = req.issuer!.id;
-    const { id } = req.params;
+/** A document attached to one of the caller's own verification requests. */
+async function requestDocument(req: Request) {
+  const request = await prisma.verificationRequest.findFirst({
+    where: { id: req.params.id as string, issuerId: req.issuer!.id },
+    include: { credential: { include: { document: true } } },
+  });
+  const document = request?.credential.document;
+  if (!document) throw new HttpError(404, "Document not found for this institution");
+  if (document.filesDeletedAt) throw new HttpError(410, "This file was deleted because its retention period ended");
+  return document;
+}
 
-    try {
-      const request = await prisma.verificationRequest.findFirst({
-        where: { id, issuerId },
-        include: {
-          credential: {
-            include: {
-              document: true,
-            },
-          },
-        },
-      });
-
-      if (!request || request.issuerId !== issuerId) {
-        res.status(404).json({ error: "Verification request not found for this institution" });
-        return;
-      }
-
-      const doc = request.credential?.document;
-      if (!doc) {
-        res.status(404).json({ error: "No document attached to this verification request" });
-        return;
-      }
-
-      const file = await getObject(doc.storageKey);
-      if (!file) {
-        res.status(404).json({ error: "The document file is missing from storage" });
-        return;
-      }
-
-      // Fetched with a Bearer header and shown from a blob: URL, so no token ever goes in a URL.
-      res.setHeader("Content-Type", doc.originalMimeType || "application/pdf");
-      res.setHeader("Content-Disposition", `inline; filename="${doc.storageKey}"`);
-      res.setHeader("Cache-Control", "private, no-store");
-
-      res.send(file);
-    } catch (error) {
-      console.error("Error streaming verification request document:", error);
-      res.status(500).json({ error: "Failed to stream document" });
-    }
-  }
-);
+/** Sent to a fetch with the Bearer header and shown from a blob: URL, so no token ever goes in a URL. */
+async function sendFile(res: Response, key: string | undefined, type: string): Promise<void> {
+  const file = key ? await getObject(key) : null;
+  if (!file) throw new HttpError(404, "The document file is missing from storage");
+  res.setHeader("Content-Type", type);
+  res.setHeader("Content-Disposition", `inline; filename="${key}"`);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.send(file);
+}
 
 const domainProof = (issuer: Issuer) => ({
   institution: issuer.name,
@@ -98,7 +64,7 @@ router.post("/domain/verify", authenticateToken, requireRole("issuer_staff"), as
     if (issuer.status === "rejected") throw new HttpError(409, "This application was not approved. Apply again to restart.");
     if (!issuer.domainVerifiedAt) {
       const found = await hasDomainRecord(issuer).catch((error) => {
-        console.error(`[DOMAIN] lookup for ${issuer.domain} failed:`, error.message);
+        log.warn(`[DOMAIN] lookup for ${issuer.domain} failed:`, error);
         throw new HttpError(503, "DNS did not answer properly. Please try again in a few minutes.");
       });
       if (!found) {
@@ -126,6 +92,26 @@ router.post("/domain/verify", authenticateToken, requireRole("issuer_staff"), as
 // All following routes strictly require standard Authorization: Bearer <token> header
 router.use(authenticateToken, requireRole("issuer_staff"), requireApprovedIssuer);
 router.use("/team", teamRoutes);
+
+// GET /issuer/verification-requests/:id/document: the candidate's original file.
+router.get("/verification-requests/:id/document", async (req: Request, res: Response): Promise<void> => {
+  try {
+    const document = await requestDocument(req);
+    await sendFile(res, document.storageKey, document.originalMimeType);
+  } catch (error) {
+    sendError(res, error, "Failed to load the document");
+  }
+});
+
+// GET /issuer/verification-requests/:id/pages/:page: one page of a PDF as an image, from 1.
+router.get("/verification-requests/:id/pages/:page", async (req: Request, res: Response): Promise<void> => {
+  try {
+    const document = await requestDocument(req);
+    await sendFile(res, document.previewKeys[Number(req.params.page) - 1], "image/jpeg");
+  } catch (error) {
+    sendError(res, error, "Failed to load the page");
+  }
+});
 
 /**
  * GET /issuer/verification-requests
@@ -158,7 +144,7 @@ router.get("/verification-requests", async (req: Request, res: Response): Promis
 
     res.status(200).json({ verificationRequests: requests });
   } catch (error) {
-    console.error("Error fetching verification requests:", error);
+    log.error("Error fetching verification requests:", error);
     res.status(500).json({ error: "Failed to retrieve verification requests" });
   }
 });
@@ -200,7 +186,7 @@ router.get("/verification-requests/:id", async (req: Request<{ id: string }>, re
 
     res.status(200).json({ verificationRequest: request });
   } catch (error) {
-    console.error("Error fetching verification request detail:", error);
+    log.error("Error fetching verification request detail:", error);
     res.status(500).json({ error: "Failed to retrieve verification request" });
   }
 });
@@ -234,7 +220,7 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
 
     res.status(200).json({ credentials });
   } catch (error) {
-    console.error("Error fetching issuer credentials roster:", error);
+    log.error("Error fetching issuer credentials roster:", error);
     res.status(500).json({ error: "Failed to fetch credentials roster" });
   }
 });
@@ -399,7 +385,7 @@ router.post("/credentials", validateBody(issueCredentialBody), async (req: Reque
     });
     if (!candidate.emailVerifiedAt) {
       // The credential is already on the chain, so a mail problem must not report failure.
-      await sendClaimEmail(candidate, req.issuer!.name, credentialTitle).catch((e) => console.error("Claim email error:", e));
+      await sendClaimEmail(candidate, req.issuer!.name, credentialTitle).catch((e) => log.error("Claim email error:", e));
     }
 
     res.status(201).json({
@@ -493,7 +479,7 @@ router.get("/chain-audit", async (req: Request, res: Response): Promise<void> =>
       events: enrichedEvents,
     });
   } catch (error) {
-    console.error("Error auditing hash chain:", error);
+    log.error("Error auditing hash chain:", error);
     res.status(500).json({ error: "Failed to audit hash chain" });
   }
 });
@@ -509,7 +495,7 @@ router.get("/chain/verify", async (req: Request, res: Response): Promise<void> =
     const auditResult = await verifyChain(issuerId);
     res.status(200).json(auditResult);
   } catch (error) {
-    console.error("Error verifying hash chain:", error);
+    log.error("Error verifying hash chain:", error);
     res.status(500).json({ error: "Failed to verify hash chain" });
   }
 });

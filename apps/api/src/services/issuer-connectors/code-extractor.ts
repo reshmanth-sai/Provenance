@@ -32,6 +32,7 @@ export const OCR_CONFUSION_MAP: Record<string, string[]> = {
 
 // CodeSource is declared once in types.ts; re-declaring it here made `export *` ambiguous.
 import type { CodeSource } from "./types.js";
+import { log } from "../../lib/log.js";
 
 export interface CandidateCode {
   code: string;
@@ -65,7 +66,7 @@ export function generateOcrVariants(
   const activeIndices = positions.slice(0, 4).map((p) => p.index).sort((a, b) => a - b);
 
   if (positions.length > 4) {
-    console.log(`[OCR-RECONSTRUCTION] Truncated ambiguous positions from ${positions.length} to 4 for token '${clean}'`);
+    log.info(`[OCR-RECONSTRUCTION] Truncated ambiguous positions from ${positions.length} to 4 for token '${clean}'`);
   }
 
   // Generate Cartesian product across active positions
