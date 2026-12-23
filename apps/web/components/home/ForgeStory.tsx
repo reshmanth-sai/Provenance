@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { motion, useMotionValueEvent, useScroll, useSpring, useTransform } from "framer-motion";
 import Seal from "../Seal";
 import { sha256 } from "../../lib/seal";
 import styles from "./home.module.css";
@@ -85,46 +84,65 @@ const DEFAULT_FORGERY: Degree = { ...RECORD, degree: "Master of Science" };
 /** Two seals slide together as you scroll. The forged one clashes, then the real one lands. */
 function Overlay({ yours, recordHash }: { yours: Degree | null; recordHash: string | null }) {
   const scene = useRef<HTMLElement>(null);
-  const { scrollYProgress } = useScroll({ target: scene, offset: ["start start", "end end"] });
-  const p = useSpring(scrollYProgress, { stiffness: 260, damping: 42, restDelta: 0.0005 });
   const forgery = yours ?? DEFAULT_FORGERY;
   const forgedHash = useFingerprint(forgery);
   const [real, setReal] = useState(false);
-  useMotionValueEvent(p, "change", (v) => setReal(v > 0.7));
 
-  const left = useTransform(p, [0.12, 0.45], ["translateX(-54%)", "translateX(0%)"]);
-  const right = useTransform(p, [0.12, 0.45], ["translateX(54%)", "translateX(0%)"]);
-  const grow = useTransform(p, [0.12, 0.45], ["scale(1)", "scale(1.28)"]);
-  const names = useTransform(p, [0.1, 0.2], [1, 0]);
-  const one = useTransform(p, [0.2, 0.28], [1, 0]);
-  const two = useTransform(p, [0.32, 0.4, 0.62, 0.68], [0, 1, 1, 0]);
-  const three = useTransform(p, [0.73, 0.8], [0, 1]);
+  // Writes how far the scene has scrolled, 0 to 1, as --p. The stylesheet does the rest.
+  useEffect(() => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return; // the stylesheet lays it all out at once
+    const el = scene.current!;
+    let now = -1;
+    let frame = 0;
+    let last = 0;
+    const step = (t: number) => {
+      const { top, height } = el.getBoundingClientRect();
+      const goal = Math.min(1, Math.max(0, -top / Math.max(1, height - innerHeight)));
+      // Eases towards the scroll position, so a mouse wheel's jumps look smooth.
+      now = now < 0 ? goal : now + (goal - now) * (1 - Math.exp(-Math.min(t - last, 50) / 70));
+      last = t;
+      const settled = Math.abs(goal - now) < 0.0005;
+      if (settled) now = goal;
+      el.style.setProperty("--p", now.toFixed(4));
+      setReal(now > 0.7);
+      frame = settled ? 0 : requestAnimationFrame(step);
+    };
+    const wake = () => { if (!frame) { last = performance.now(); frame = requestAnimationFrame(step); } };
+    wake();
+    addEventListener("scroll", wake, { passive: true });
+    addEventListener("resize", wake);
+    return () => {
+      cancelAnimationFrame(frame);
+      removeEventListener("scroll", wake);
+      removeEventListener("resize", wake);
+    };
+  }, []);
 
   return (
     <section ref={scene} className={styles.scene}>
       <div className={styles.stage}>
         <div className={styles.captions}>
-          <motion.div style={{ opacity: one }}>
+          <div>
             <h2>{yours ? "Here is your version, and here is theirs." : "Here is a forgery, and here is the record."}</h2>
             <p>On paper you would struggle to tell them apart.</p>
-          </motion.div>
-          <motion.div style={{ opacity: two }}>
+          </div>
+          <div>
             <h2>Lay one over the other and the lines fight.</h2>
             <p>A single changed letter is enough to do this.</p>
-          </motion.div>
-          <motion.div style={{ opacity: three }}>
+          </div>
+          <div>
             <h2>The real one lands exactly.</h2>
             <p>That is the whole check: does this say what the university’s record says?</p>
-          </motion.div>
+          </div>
         </div>
-        <motion.div className={styles.pair} style={{ transform: grow }}>
-          <motion.div style={{ transform: right }}><Seal hash={recordHash} /></motion.div>
-          <motion.div style={{ transform: left }}><Seal hash={real ? recordHash : forgedHash} bad={!real} /></motion.div>
-        </motion.div>
-        <motion.div className={styles.names} style={{ opacity: names }}>
+        <div className={styles.pair}>
+          <div><Seal hash={recordHash} /></div>
+          <div><Seal hash={real ? recordHash : forgedHash} bad={!real} /></div>
+        </div>
+        <div className={styles.names}>
           <p><b>{yours ? "Yours" : "Forged"}</b>{forgery.name}, {forgery.degree}, {forgery.year}</p>
           <p><b>On record</b>{RECORD.name}, {RECORD.degree}, {RECORD.year}</p>
-        </motion.div>
+        </div>
       </div>
     </section>
   );

@@ -19,6 +19,7 @@ if (!["localhost", "127.0.0.1"].includes(new URL(url).hostname)) throw new Error
 const uploads = fs.mkdtempSync(path.join(os.tmpdir(), "provenance-test-"));
 Object.assign(process.env, {
   NODE_ENV: "test",
+  TZ: "America/Los_Angeles", // west of UTC, where a date read in local time falls on the day before
   DATABASE_URL: url,
   DATABASE_URL_UNPOOLED: url,
   JWT_SECRET: "a".repeat(40),
@@ -372,6 +373,12 @@ test("the owner sees their uploads before confirming, and why one was rejected",
   const sealed = (await mine()).find((m: { status: string }) => m.status === "verified");
   const event = await db.prisma.credentialEvent.findFirstOrThrow({ where: { credentialId: sealed.id } });
   assert.equal(sealed.fingerprint, event.contentHash);
+});
+
+test("a degree awarded on 1 January keeps its year on the check page", async () => {
+  const uni = await institution("newyear");
+  const { json } = await call("POST", "/issuer/credentials", { candidateEmail: mail("newyear"), credentialType: "Degree", credentialTitle: "BSc", issueDate: "2024-01-01" }, { token: uni.token });
+  assert.equal((await call("GET", `/verify/${json.credential.id}`)).json.credential.year, 2024);
 });
 
 test("a document is analysed once, and nobody can request review before that", async () => {

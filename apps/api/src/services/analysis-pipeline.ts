@@ -534,7 +534,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
 
     // 2. Issue Year Consistency Check
     if (issueDate) {
-      const declaredYear = new Date(issueDate).getFullYear().toString();
+      const declaredYear = new Date(issueDate).getUTCFullYear().toString();
       const detectedYears = Array.from(new Set(extractedText.match(/\b(19\d\d|20\d\d)\b/g) || []));
 
       if (detectedYears.length > 0 && !detectedYears.includes(declaredYear)) {

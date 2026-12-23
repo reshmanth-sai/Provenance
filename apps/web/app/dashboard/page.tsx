@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "../../context/AuthContext";
+import ShareLink from "../../components/ShareLink";
 import { send } from "../../lib/passkey";
 import { CredentialStatus, Empty, Mark, Notice, Page, Waiting, issued, s, useLoad } from "../../components/register";
 
@@ -89,6 +90,7 @@ export default function CandidateDashboard() {
                     {asking === c.id ? "Sending…" : c.status === "rejected" ? "Ask again" : "Ask them to confirm"}
                   </button>
                 )}
+                {c.status === "verified" && <ShareLink path={`/verify/${c.id}`} title={c.title} className={s.button} />}
                 <Link href={`/verify/${c.id}`} className={s.plain} aria-label={`Open the check page for ${c.title}`}>Check page</Link>
               </div>
             </li>

@@ -45,6 +45,7 @@ export const metadata: Metadata = {
     description:
       "Check a degree against the university’s own record. Try to forge one and watch its seal change.",
   },
+  appleWebApp: { title: "Provenance" },
   robots: {
     index: true,
     follow: true,

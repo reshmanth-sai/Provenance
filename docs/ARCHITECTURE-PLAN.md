@@ -408,9 +408,9 @@ Estimates assume one developer working with AI help, and are rough.
 - [ ] **Upgrade:** Tailwind 4. (Next 16 and React 19 already landed in Phase 0.)
 - [ ] **Design system:** `DESIGN.md`, semantic tokens and shadcn/ui components.
 - [ ] **App shells:** the header shows each role its own links, with a menu on phones. The sidebar and bottom tabs are not built.
-- [ ] **Public pages:** verify and profile rendered on the server, with link-preview images and the holder's name.
+- [ ] **Public pages:** link-preview images are done. A card names a degree only once it is confirmed, and never states the answer, because apps keep old cards. Server rendering and the holder's name are not done.
 - [x] **Redesigned screens:** landing, check pages, and every sign-in, graduate, institution and admin screen, in light and dark. Built with CSS modules in `components/register`, not shadcn/ui.
-- [ ] **Mobile features:** camera upload, QR scanner, Web Share, and the PWA (manifest, service worker, install, push).
+- [ ] **Mobile features:** camera upload (location removed), QR scanner, sharing, install and an offline page are done. Push notifications are not.
 - [ ] **Quality checks:** Playwright and axe at 390 px and 1440 px, in both themes.
 
 **Done when:** every core flow works one-handed on a 390 px phone; axe finds no serious issues; the verify link shows a proper preview on WhatsApp and LinkedIn.

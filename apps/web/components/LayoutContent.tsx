@@ -20,6 +20,10 @@ export default function LayoutContent({
     if (blocked) router.replace("/passkey");
   }, [blocked, router]);
 
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production") navigator.serviceWorker?.register("/sw.js").catch(() => {});
+  }, []);
+
   if (fullWidth) {
     return <main className="flex-1 w-full overflow-x-clip">{children}</main>;
   }

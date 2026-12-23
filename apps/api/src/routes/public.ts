@@ -180,7 +180,7 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
         type: credential.credentialType,
         title: credential.credentialTitle,
         institution: credential.issuer ? credential.issuer.name : null,
-        year: credential.issueDate ? new Date(credential.issueDate).getFullYear() : null,
+        year: credential.issueDate ? credential.issueDate.getUTCFullYear() : null,
       },
     };
 

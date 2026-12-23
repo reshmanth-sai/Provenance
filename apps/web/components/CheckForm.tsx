@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Scan from "./Scan";
 import styles from "./home/home.module.css";
 
 const LINK = /\/verify\/([\w-]+)/;
 const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+const findId = (text: string) => text.match(ID)?.[0].toLowerCase() ?? text.match(LINK)?.[1];
 
 /** Takes a credential ID, or any link that contains one. */
 export default function CheckForm() {
@@ -14,11 +17,12 @@ export default function CheckForm() {
   const [wrong, setWrong] = useState(false);
 
   return (
+    <>
     <form
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        const id = value.match(ID)?.[0].toLowerCase() ?? value.match(LINK)?.[1];
+        const id = findId(value);
         if (id) router.push(`/verify/${id}`);
         else setWrong(true);
       }}
@@ -43,5 +47,8 @@ export default function CheckForm() {
           : "You don’t need an account."}
       </p>
     </form>
+    {/* Only the ID is taken from a code, so a code for another site can never send you there. */}
+    <Scan read={(text) => { const id = findId(text); if (id) router.push(`/verify/${id}`); return !!id; }} />
+    </>
   );
 }

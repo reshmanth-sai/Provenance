@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "../../../context/AuthContext";
 import { send } from "../../../lib/passkey";
+import { cleanPhoto } from "../../../lib/photo";
 import { Field, KINDS, Notice, Page, s } from "../../../components/register";
 import Checks, { type Check } from "../../../components/register/Checks";
 
@@ -72,6 +73,13 @@ export default function CandidateUploadPage() {
     }
   };
 
+  const takePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const photo = e.target.files?.[0];
+    if (!photo) return;
+    setError(null);
+    await cleanPhoto(photo).then(setFile, () => setError("This photo couldn’t be read. Try again, or choose a file."));
+  };
+
   const ask = async () => {
     setBusy(true);
     setError(null);
@@ -129,7 +137,11 @@ export default function CandidateUploadPage() {
           <div className={s.drop} data-over={over} onDragEnter={() => setOver(true)} onDragLeave={() => setOver(false)} onDrop={() => setOver(false)}>
             <b>{file ? file.name : "Choose a file, or drop it here"}</b>
             <span className={s.soft}>{file ? "Choose again to replace it" : "PDF, PNG or JPEG, up to 10 MB"}</span>
-            <input id="documentFile" name="documentFile" type="file" accept=".pdf,.png,.jpg,.jpeg" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <input id="documentFile" name="documentFile" type="file" accept=".pdf,.png,.jpg,.jpeg" required={!file} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </div>
+          <div className={`${s.plain} ${s.photo}`}>
+            Take a photo
+            <input type="file" accept="image/*" capture="environment" aria-label="Take a photo of the document" onChange={takePhoto} />
           </div>
         </div>
         <Field id="claimedIssuerName" label="Who awarded it?" hint="Use the full official name, so we can match it.">

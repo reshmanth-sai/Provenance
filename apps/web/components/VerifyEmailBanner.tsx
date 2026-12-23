@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { s } from "./register";
+import s from "./register/register.module.css";
 
 export default function VerifyEmailBanner() {
   const { user, apiFetch } = useAuth();
