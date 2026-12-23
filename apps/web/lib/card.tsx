@@ -52,15 +52,3 @@ export async function card(title: string, text: string, hash = HOUSE_SEAL, actio
     { ...CARD, fonts: [{ name: "Caslon", data: caslon }, { name: "Sans", data: sans }] }
   );
 }
-
-/** Public data from the API, for a card. Null means show the general card instead. */
-export async function lookUp(path: string) {
-  // All cards share this server's address, so the API's per-address limit applies to them together; the cache softens that.
-  const api = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
-  try {
-    const res = await fetch(`${api.replace(/\/+$/, "")}${path}`, { next: { revalidate: 300 }, signal: AbortSignal.timeout(4000) });
-    return res.ok ? await res.json() : null;
-  } catch {
-    return null;
-  }
-}

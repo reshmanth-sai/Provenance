@@ -30,6 +30,7 @@ Object.assign(process.env, {
   STORAGE_DIR: uploads,
   ISSUER_LOOKUP_ENABLED: "false",
   SMTP_URL: "console",
+  WEB_SERVER_KEY: "w".repeat(40),
   SECURITY_ALERT_WEBHOOK_URL: "",
 });
 
@@ -418,6 +419,14 @@ test("a name is shown only if the institution recorded it, the graduate allows i
   const erased = await check();
   assert.deepEqual([erased.integrity.chainValid, erased.credential.name], [true, null], "a name can be erased without breaking the record");
   assert.equal(await onPage(), null);
+});
+
+test("the web server's lookups count against each visitor, and nobody else can pick an address", async () => {
+  const from = async (visitor: string, key: string) =>
+    (await fetch(`${base}/verify/nothing`, { headers: { "x-forwarded-for": "10.9.9.9", "x-visitor-ip": visitor, "x-web-key": key } })).headers.get("ratelimit-remaining");
+  const key = "w".repeat(40);
+  assert.deepEqual([await from("10.9.0.1", key), await from("10.9.0.1", key), await from("10.9.0.2", key)], ["29", "28", "29"]);
+  assert.deepEqual([await from("10.9.0.3", "wrong"), await from("10.9.0.4", "wrong"), await from("not-an-address", key)], ["29", "28", "27"]);
 });
 
 test("a document is analysed once, and nobody can request review before that", async () => {

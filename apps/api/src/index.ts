@@ -9,6 +9,7 @@ import { startAnalysisQueue, stopAnalysisQueue } from "./services/analysis-queue
 import { recordSecurityEvent } from "./services/security-logger.js";
 import { checkRasterizerAvailability } from "./services/pdf-rasterizer.js";
 import { flushLogs, log, logRequests } from "./lib/log.js";
+import { visitorAddress } from "./middleware/visitor.js";
 import { MOUNTS, openApiDocument } from "./openapi.js";
 import { startCleanUp } from "./services/retention.js";
 
@@ -17,6 +18,7 @@ const app = express();
 
 // Trust first proxy (reverse proxy / load balancer like Nginx, Cloudflare, Render, AWS ALB)
 app.set("trust proxy", 1);
+app.use(visitorAddress);
 app.use(logRequests);
 
 const allowedOrigins = env.CORS_ORIGIN

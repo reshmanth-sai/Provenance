@@ -18,6 +18,8 @@ const schema = z
     // "console" prints emails, including sign-in links, to the log. Fine locally; production must choose explicitly.
     SMTP_URL: isProd ? z.string('is not set (use "console" to print emails to the log)') : z.string().default("console"),
     MAIL_FROM: z.string().default("Provenance <no-reply@localhost>"),
+    // Shared with the web app, so its lookups count against each visitor. Unset, they all share one limit.
+    WEB_SERVER_KEY: secret.optional(),
     // Only for the domain-proof lookup. Unset uses the system resolver.
     DNS_SERVER: z.string().optional(),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error", "silent"]).optional(),

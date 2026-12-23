@@ -46,3 +46,5 @@ services:
         generateValue: true
       - key: JWT_REFRESH_SECRET
         generateValue: true
+      - key: WEB_SERVER_KEY # give the web app the same value
+        generateValue: true

@@ -31,6 +31,7 @@ services:
       DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:-postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-provenance}?schema=public}
       JWT_SECRET: ${JWT_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      WEB_SERVER_KEY: ${WEB_SERVER_KEY:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
@@ -68,6 +69,7 @@ services:
       NODE_ENV: production
       PORT: 3000
       API_INTERNAL_URL: http://api:4000
+      WEB_SERVER_KEY: ${WEB_SERVER_KEY:-}
     ports:
       - "3000:3000"
 
