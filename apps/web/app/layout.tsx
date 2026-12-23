@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
+import { Instrument_Sans, JetBrains_Mono, Libre_Caslon_Display } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "../context/AuthContext";
 import { ThemeProvider } from "../context/ThemeContext";
@@ -7,53 +7,43 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import LayoutContent from "../components/LayoutContent";
 
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  variable: "--font-space",
-  display: "swap",
-});
+const sans = Instrument_Sans({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
+const caslon = Libre_Caslon_Display({ subsets: ["latin"], weight: "400", variable: "--font-caslon", display: "swap" });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
   display: "swap",
+  preload: false,
 });
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#08090C",
+  themeColor: "#FCFDFC",
 };
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
   title: {
-    default: "Provenance | Cryptographic Credential Protocol",
+    default: "Provenance: degrees confirmed by the university",
     template: "%s | Provenance",
   },
   description:
-    "Credentials confirmed by the institution that issued them. Institution-confirmed credentials with per-issuer, append-only hash chains.",
-  keywords: [
-    "credential verification",
-    "tamper-evident",
-    "cryptographic proofs",
-    "hash chain",
-    "academic ledger",
-  ],
-  authors: [{ name: "Provenance Trust Network" }],
+    "Check a degree against the university’s own record. Try to forge one and watch its seal change.",
   openGraph: {
     type: "website",
     locale: "en_US",
     siteName: "Provenance",
-    title: "Provenance | Cryptographic Credential Protocol",
+    title: "Provenance: degrees confirmed by the university",
     description:
-      "Credentials confirmed by the institution that issued them. Tamper-evident, per-issuer append-only hash chains.",
+      "Check a degree against the university’s own record. Try to forge one and watch its seal change.",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Provenance | Cryptographic Credential Protocol",
+    title: "Provenance: degrees confirmed by the university",
     description:
-      "Credentials confirmed by the institution that issued them. Tamper-evident, per-issuer append-only hash chains.",
+      "Check a degree against the university’s own record. Try to forge one and watch its seal change.",
   },
   robots: {
     index: true,
@@ -67,7 +57,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${spaceGrotesk.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`${sans.variable} ${caslon.variable} ${jetbrainsMono.variable}`}>
       <head>
         <script
           dangerouslySetInnerHTML={{
@@ -75,18 +65,14 @@ export default function RootLayout({
               (function() {
                 try {
                   var saved = localStorage.getItem('provenance-theme');
-                  if (saved === 'light') {
-                    document.documentElement.classList.remove('dark');
-                  } else {
-                    document.documentElement.classList.add('dark');
-                  }
+                  if (saved === 'dark') document.documentElement.classList.add('dark');
                 } catch (e) {}
               })();
             `,
           }}
         />
       </head>
-      <body className="bg-page text-primary antialiased min-h-screen flex flex-col font-sans selection:bg-phosphor selection:text-obsidian transition-colors duration-200">
+      <body className="bg-page text-primary antialiased min-h-screen flex flex-col font-sans ">
         <ThemeProvider>
           <AuthProvider>
             <Navbar />

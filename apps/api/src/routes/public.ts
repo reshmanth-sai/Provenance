@@ -217,7 +217,7 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
     const ownEvents = await prisma.credentialEvent.findMany({
       where: { issuerId: credential.issuerId, credentialId: credential.id },
       orderBy: { seq: "asc" },
-      select: { id: true, eventType: true, seq: true },
+      select: { id: true, eventType: true, seq: true, contentHash: true, hashVersion: true },
     });
     const auditById = new Map(auditResult.events.map((e) => [e.id, e.result]));
     const credentialEvents = ownEvents.map((evt) => ({
@@ -241,6 +241,8 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
       integrity: {
         algorithm: "SHA-256",
         chainValid: thisCredentialChainValid,
+        // Version 1 hashes cover only the credential's own data, so publishing one would let people test guesses.
+        fingerprint: ownEvents[0]?.hashVersion === 2 ? ownEvents[0].contentHash : null,
         events: credentialEvents,
       },
     });

@@ -6,7 +6,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { useAuth } from "../context/AuthContext";
 import ThemeToggle from "./ThemeToggle";
 import {
-  Shield, Search, LogOut, User as UserIcon, PlusCircle, LayoutDashboard, Menu, X,
+  LogOut, User as UserIcon, PlusCircle, LayoutDashboard, Menu, X,
   Inbox, FilePlus2, Users, KeyRound, Link2, UserPlus, Building2, ScrollText, type LucideIcon,
 } from "lucide-react";
 
@@ -35,13 +35,15 @@ const ROLE_LINKS: Record<string, NavLink[]> = {
   ],
 };
 
+const ROLE_NAMES: Record<string, string> = {
+  candidate: "Graduate", issuer_staff: "Institution staff", platform_admin: "Administrator",
+};
+
 export default function Navbar() {
   const { user, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
-  const [searchId, setSearchId] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
-  const isLanding = pathname === "/";
   const links = user && !user.needsPasskey ? ROLE_LINKS[user.role] ?? [] : [];
 
   // Close the phone menu whenever the route changes.
@@ -52,68 +54,15 @@ export default function Navbar() {
     logout().then(() => router.push("/"));
   };
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchId.trim()) {
-      router.push(`/verify/${searchId.trim()}`);
-      setSearchId("");
-    }
-  };
-
   return (
-    <header className="sticky top-0 z-50 bg-white/85 dark:bg-obsidian/85 backdrop-blur-xl border-b border-slate-200 dark:border-white/10 transition-colors">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-        {/* Brand Logo & Telemetry Indicator */}
+    <header className="sticky top-0 z-50 bg-paper border-b border-rule">
+      <div className="mx-auto box-content flex h-16 max-w-[1280px] items-center justify-between gap-4 px-[max(5vw,20px)]">
         <div className="flex items-center gap-4 sm:gap-6">
-          <Link href="/" className="flex items-center gap-2 text-slate-900 dark:text-white font-bold text-lg tracking-tight group">
-            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/15 flex items-center justify-center group-hover:border-phosphor/50 transition-colors">
-              <Shield className="w-4 h-4 text-phosphor" />
-            </div>
-            <span className="font-display tracking-tight font-semibold">Provenance</span>
-          </Link>
-
-          {/* Cryptographic Node Status Pill */}
-          <div className="hidden 2xl:flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 text-[11px] font-mono text-slate-600 dark:text-slate-400">
-            <span className="w-1.5 h-1.5 rounded-full bg-phosphor animate-pulse" />
-            <span>SHA-256 hash chain</span>
-          </div>
-
-          {/* Role Badges for logged-in users */}
-          {user && (
-            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono bg-phosphor/10 text-phosphor border border-phosphor/20 capitalize">
-              {user.role.replace("_", " ")}
-            </span>
-          )}
+          <Link href="/" className="font-caslon text-[27px] leading-none tracking-tight text-ink">Provenance</Link>
+          {user && <span className="hidden sm:inline text-sm text-soft">{ROLE_NAMES[user.role]}</span>}
         </div>
 
-        {/* Global Quick Verifier Search */}
-        <form onSubmit={handleSearch} className="hidden md:flex items-center relative flex-1 max-w-xs">
-          <label htmlFor="globalSearchId" className="sr-only">Verify credential hash or ID</label>
-          <input
-            id="globalSearchId"
-            name="globalSearchId"
-            type="text"
-            autoComplete="off"
-            aria-label="Verify credential hash or ID"
-            placeholder="Search credential hash / ID..."
-            value={searchId}
-            onChange={(e) => setSearchId(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 text-xs font-mono bg-slate-100 dark:bg-white/[0.04] text-slate-900 dark:text-slate-200 placeholder-slate-500 border border-slate-200 dark:border-white/10 rounded-lg focus:outline-none focus:border-phosphor focus:ring-1 focus:ring-phosphor transition-all"
-          />
-          <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 pointer-events-none" />
-        </form>
-
-        {/* Landing Page Quick Nav Anchor Links */}
-        {isLanding && !user && (
-          <div className="hidden xl:flex items-center gap-6 text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            <a href="#architecture" className="hover:text-slate-900 dark:hover:text-white transition-colors">Architecture</a>
-            <a href="#deconstruction" className="hover:text-slate-900 dark:hover:text-white transition-colors">3D Deconstruction</a>
-            <a href="#tamper-engine" className="hover:text-slate-900 dark:hover:text-white transition-colors">Tamper Test</a>
-          </div>
-        )}
-
-        {/* Navigation Links, Theme Toggle & Action Gateway */}
-        <nav aria-label="Main" className="flex items-center gap-2 sm:gap-3 text-xs font-medium">
+        <nav aria-label="Main" className="flex items-center gap-2 sm:gap-3 text-[15px] font-medium">
           <ThemeToggle />
 
           {user ? (
@@ -153,18 +102,9 @@ export default function Navbar() {
             </>
           ) : (
             <>
-              <Link
-                href="/login"
-                className="px-3.5 py-2 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg font-mono transition-colors"
-              >
-                Sign In
-              </Link>
-              <Link
-                href="/register"
-                className="px-4 py-2 bg-slate-900 text-white dark:bg-white dark:text-obsidian hover:bg-slate-800 dark:hover:bg-slate-200 font-semibold rounded-lg shadow-sm font-mono tracking-tight transition-all"
-              >
-                Register
-              </Link>
+              <Link href="/verify" className="hidden sm:inline-flex min-h-11 items-center px-3 text-soft hover:text-ink transition-colors">Check a degree</Link>
+              <Link href="/login" className="inline-flex min-h-11 items-center px-3 text-soft hover:text-ink transition-colors">Sign in</Link>
+              <Link href="/register" className="hidden min-[370px]:inline-flex min-h-11 items-center rounded-[3px] bg-ink px-4 text-paper transition-transform duration-150 active:scale-[0.97]">Register</Link>
             </>
           )}
         </nav>

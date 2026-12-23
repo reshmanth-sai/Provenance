@@ -281,7 +281,7 @@ export default function AdminInstitutionsPage() {
                       <button
                         onClick={() => handleApprove(inst.id, inst.name)}
                         disabled={processingId === inst.id || !inst.domainVerifiedAt}
-                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition-colors flex items-center gap-1 disabled:opacity-50"
+                        className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-lg shadow-sm transition-colors flex items-center gap-1 disabled:opacity-50"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Approve</span>

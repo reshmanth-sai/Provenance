@@ -13,19 +13,19 @@ export default function LayoutContent({
   const pathname = usePathname();
   const router = useRouter();
   const { user } = useAuth();
-  const isLanding = pathname === "/";
+  const fullWidth = /^\/(verify(\/.*)?)?$/.test(pathname);
   // The API refuses these pages' data until the passkey step is done, so go there first.
   const blocked = !!user?.needsPasskey && /^\/(issuer|admin)(\/|$)/.test(pathname);
   useEffect(() => {
     if (blocked) router.replace("/passkey");
   }, [blocked, router]);
 
-  if (isLanding) {
+  if (fullWidth) {
     return <main className="flex-1 w-full overflow-x-clip">{children}</main>;
   }
 
   return (
-    <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main className="mx-auto w-full max-w-[calc(1280px+2*max(5vw,20px))] flex-1 px-[max(5vw,20px)] py-8">
       <VerifyEmailBanner />
       {!blocked && children}
     </main>

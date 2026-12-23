@@ -10,6 +10,11 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        paper: "var(--paper)",
+        ink: "var(--ink)",
+        soft: "var(--soft)",
+        rule: "var(--rule)",
+        petrol: "var(--petrol)",
         page: "var(--bg-page)",
         surface: "var(--bg-surface)",
         "surface-card": "var(--bg-card)",
@@ -44,7 +49,9 @@ const config: Config = {
         },
       },
       fontFamily: {
-        display: ["var(--font-space)", "Inter", "sans-serif"],
+        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
+        display: ["var(--font-sans)", "system-ui", "sans-serif"],
+        caslon: ["var(--font-caslon)", "Georgia", "serif"],
         mono: ["var(--font-mono)", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
       letterSpacing: {

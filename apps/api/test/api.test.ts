@@ -331,7 +331,9 @@ test("upload, review, verify and revoke, with a chain that stays valid", async (
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409, 409, 409, 409, 409]);
 
   const id = request.credential.id;
-  assert.equal((await call("GET", `/verify/${id}`)).json.verification.status, "verified");
+  const confirmed = (await call("GET", `/verify/${id}`)).json;
+  assert.equal(confirmed.verification.status, "verified");
+  assert.match(confirmed.integrity.fingerprint, /^[0-9a-f]{64}$/);
   assert.equal((await call("POST", `/issuer/credentials/${id}/revoke`, undefined, { token: uni.token })).status, 200);
   assert.equal((await call("POST", `/issuer/credentials/${id}/revoke`, undefined, { token: uni.token })).status, 409);
   assert.equal((await call("GET", `/verify/${id}`)).json.verification.status, "revoked");

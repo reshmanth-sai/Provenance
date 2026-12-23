@@ -25,16 +25,15 @@ export default function ThemeToggle() {
     <button
       onClick={toggleTheme}
       type="button"
-      data-cursor="THEME"
       aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
       title={`Switch to ${isDark ? "light" : "dark"} mode`}
-      className="relative p-2 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/10 dark:hover:bg-white/10 light:text-slate-600 light:hover:text-slate-900 light:hover:bg-slate-100 transition-colors border border-white/10 dark:border-white/10 light:border-slate-200"
+      className="grid h-11 w-11 place-items-center rounded text-soft hover:text-ink transition-colors"
     >
       <span className="sr-only">Toggle theme</span>
       {isDark ? (
-        <Sun className="w-4 h-4 text-amber-400 hover:rotate-45 transition-transform duration-300" />
+        <Sun className="w-4 h-4" />
       ) : (
-        <Moon className="w-4 h-4 text-slate-700 hover:-rotate-12 transition-transform duration-300" />
+        <Moon className="w-4 h-4" />
       )}
     </button>
   );

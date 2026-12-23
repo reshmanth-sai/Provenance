@@ -9,7 +9,7 @@ export default function Icon() {
       <div
         style={{
           fontSize: 20,
-          background: "#0284c7",
+          background: "#0F4456",
           width: "100%",
           height: "100%",
           display: "flex",
