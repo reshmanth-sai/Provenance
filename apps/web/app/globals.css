@@ -1,6 +1,14 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+/* Tailwind names for the tokens below, such as bg-paper. The values live in :root and html.dark only. */
+@theme inline reference {
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-rule: var(--rule);
+  --font-sans: var(--font-sans), system-ui, sans-serif;
+  --font-caslon: var(--font-caslon), Georgia, serif;
+}
 
 :root {
   color-scheme: light;

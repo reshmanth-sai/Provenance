@@ -7,6 +7,7 @@ import { selfUploadBody } from "../lib/schemas.js";
 import { authenticateToken, requireRole } from "../middleware/auth.js";
 import { deleteObject, InvalidFileError, validateAndStoreFile } from "../services/file-storage.js";
 import { wakeAnalysisQueue } from "../services/analysis-queue.js";
+import { announceRequest } from "../services/reminders.js";
 import { recordSecurityEvent } from "../services/security-logger.js";
 import { log } from "../lib/log.js";
 
@@ -291,6 +292,7 @@ router.post("/:id/request-verification", async (req: Request<{ id: string }>, re
           res.status(409).json({ error: "A verification request for this credential is already in progress." });
           return;
         }
+        announceRequest(issuerId);
 
         res.status(200).json({ message: "Verification request submitted to issuer", ...result });
         return;

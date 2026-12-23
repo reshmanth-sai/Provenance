@@ -405,12 +405,12 @@ Estimates assume one developer working with AI help, and are rough.
 **Done when:** uploads survive a redeploy; one slow OCR does not slow other users; CI is green on every PR.
 
 ### Phase 2: UI rebuild, mobile and PWA (2–3 weeks)
-- [ ] **Upgrade:** Tailwind 4. (Next 16 and React 19 already landed in Phase 0.)
-- [ ] **Design system:** `DESIGN.md`, semantic tokens and shadcn/ui components.
+- [x] **Upgrade:** Tailwind 4. (Next 16 and React 19 already landed in Phase 0.)
+- [x] **Design system:** [`DESIGN.md`](../DESIGN.md), tokens in `globals.css` and our own kit in `components/register` instead of shadcn/ui.
 - [x] **App shells:** each role's links run down the side on a wide screen and along the bottom on a phone or tablet, with the rest behind More.
 - [x] **Public pages:** the check page and public profile arrive with the answer already in them, never cached, and return a real 404 when there is nothing. If the web server cannot reach the API, the browser asks instead. Link-preview images are done. A card names a degree only once it is confirmed, and never states the answer, because apps keep old cards. The check page shows the holder's name if they turn it on. The name comes from the institution, never from the graduate's own profile, and the chain keeps only a salted hash of it so it can be erased.
 - [x] **Redesigned screens:** landing, check pages, and every sign-in, graduate, institution and admin screen, in light and dark. Built with CSS modules in `components/register`, not shadcn/ui.
-- [x] **Mobile features:** camera upload (location removed), QR scanner, sharing, install, an offline page and push notifications. Graduates get an email for every decision, and a notification on each device they turn on. A refusal or withdrawal is not named on the lock screen. Staff are not notified of new requests yet.
+- [x] **Mobile features:** camera upload (location removed), QR scanner, sharing, install, an offline page and push notifications. Graduates get an email for every decision, and a notification on each device they turn on. A refusal or withdrawal is not named on the lock screen. Staff get at most one email a day about waiting requests.
 - [x] **Quality checks:** `npm run test:a11y -w apps/web` opens every page as each kind of user, at 390 px and 1440 px, in both themes, and fails on any axe finding, on sideways scrolling, or if a new page is left out. It runs in CI. It does not replace a test with a real screen reader.
 
 **Done when:** every core flow works one-handed on a 390 px phone; axe finds no serious issues; the verify link shows a proper preview on WhatsApp and LinkedIn.

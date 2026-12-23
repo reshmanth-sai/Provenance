@@ -532,6 +532,48 @@ test("a graduate hears about every decision by email and on their device", async
   assert.equal(await db.prisma.pushDevice.count({ where: { userId: user.id } }), 0, "a password reset cuts off other devices");
 });
 
+test("staff are emailed about waiting requests, but at most once a day", async () => {
+  const { remindStaff } = await import("../src/services/reminders.js");
+  const uni = await institution("remind");
+  const c = await candidate("remind");
+  const ask = async () => {
+    const { document } = await uploadAndCheck(c.token, uni.name);
+    assert.equal((await call("POST", `/documents/${document.id}/request-verification`, undefined, { token: c.token })).status, 200);
+    await new Promise((r) => setTimeout(r, 100)); // the email follows the answer
+  };
+  const mails = () => {
+    const mine = outbox.filter((m) => m.to === uni.email);
+    for (const m of mine) outbox.splice(outbox.indexOf(m), 1);
+    return mine;
+  };
+  const lastSent = (days: number) => db.prisma.issuer.update({ where: { id: uni.id }, data: { remindedAt: new Date(Date.now() - days * 24 * 60 * 60 * 1000) } });
+
+  mails(); // from signing up
+  await remindStaff(uni.id);
+  assert.equal(mails().length, 0, "nothing is waiting");
+  await ask();
+  const [first, ...more] = mails();
+  assert.equal(more.length, 0);
+  assert.equal(first.subject, "A graduate is waiting for your answer");
+  assert.doesNotMatch(first.text, /BSc/, "titles are the graduate's own words");
+  await ask();
+  await remindStaff(uni.id);
+  assert.equal(mails().length, 0, "one a day");
+
+  await lastSent(1.1);
+  await Promise.all([remindStaff(uni.id), remindStaff(uni.id), remindStaff(uni.id)]);
+  assert.deepEqual(mails().map((m) => m.subject), ["2 requests are waiting for your answer"]);
+
+  const old = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000);
+  await db.prisma.verificationRequest.updateMany({ where: { issuerId: uni.id }, data: { requestedAt: old } });
+  await lastSent(2);
+  await remindStaff(uni.id);
+  assert.equal(mails().length, 0, "nothing new since the last email");
+  await lastSent(7.1);
+  await remindStaff(uni.id);
+  assert.equal(mails().length, 1, "still waiting a week later");
+});
+
 test("a document is analysed once, and nobody can request review before that", async () => {
   const uni = await institution("queue");
   const c = await candidate("queued");

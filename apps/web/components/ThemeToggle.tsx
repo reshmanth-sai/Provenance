@@ -27,7 +27,7 @@ export default function ThemeToggle() {
       type="button"
       aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
       title={`Switch to ${isDark ? "light" : "dark"} mode`}
-      className="grid h-11 w-11 place-items-center rounded text-soft hover:text-ink transition-colors"
+      className="grid h-11 w-11 place-items-center rounded-sm text-soft hover:text-ink transition-colors"
     >
       <span className="sr-only">Toggle theme</span>
       {isDark ? (
