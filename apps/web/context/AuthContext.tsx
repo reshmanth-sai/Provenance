@@ -7,6 +7,7 @@ export interface User {
   id: string;
   email: string;
   role: "candidate" | "issuer_staff" | "platform_admin";
+  emailVerified: boolean;
 }
 
 interface AuthContextType {

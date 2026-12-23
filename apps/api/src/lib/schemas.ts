@@ -1,0 +1,78 @@
+import { z } from "zod";
+
+const text = (label: string, max: number) =>
+  z.string(`${label} is required`).trim().min(1, `${label} is required`).max(max, `${label} must be at most ${max} characters`);
+
+const optionalText = (label: string, max: number) =>
+  z.string(`${label} must be text`).trim().max(max, `${label} must be at most ${max} characters`).nullish().transform((v) => v || null);
+
+const email = z
+  .string("A valid email address is required")
+  .trim()
+  .toLowerCase()
+  .max(254, "A valid email address is required")
+  .pipe(z.email("A valid email address is required"));
+
+const newPassword = z
+  .string("Password is required")
+  .min(10, "Password must be at least 10 characters")
+  // bcrypt silently ignores everything after 72 bytes.
+  .refine((p) => Buffer.byteLength(p) <= 72, "Password must be at most 72 bytes");
+
+const optionalDate = z
+  .string("issueDate is not a valid date")
+  .nullish()
+  .transform((v) => (v ? new Date(v) : null))
+  .refine((d) => !d || !Number.isNaN(d.getTime()), "issueDate is not a valid date");
+
+const credentialFields = {
+  credentialType: text("credentialType", 100),
+  credentialTitle: text("credentialTitle", 300),
+  issueDate: optionalDate,
+  certificateNumber: optionalText("certificateNumber", 200),
+};
+
+const token = z.string("This link is not valid").regex(/^[\w-]{43}$/, "This link is not valid");
+
+export const registerBody = z.object({ email, password: newPassword });
+
+export const registerInstitutionBody = z.object({
+  institutionName: text("Institution name", 200),
+  domain: z
+    .string("Institutional domain is required")
+    .trim()
+    .toLowerCase()
+    .transform((d) => d.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, ""))
+    .refine((d) => d.length <= 253 && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d), "Enter the institution's domain, for example northbridge.edu"),
+  email,
+  password: newPassword,
+});
+
+export const loginBody = z.object({
+  email: z.string("Email and password are required").trim().toLowerCase().min(1, "Email and password are required").max(254),
+  password: z.string("Email and password are required").min(1, "Email and password are required").max(1000),
+});
+
+export const verifyEmailBody = z.object({ token });
+export const forgotPasswordBody = z.object({ email });
+export const resetPasswordBody = z.object({ token, password: newPassword });
+
+export const profileBody = z.object({
+  name: text("Name", 120),
+  publicUsername: z
+    .string("Public username is required")
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9_-]{3,30}$/, "Public username must be 3-30 characters long and contain only letters, numbers, underscores, or hyphens"),
+  headline: optionalText("Headline", 200),
+  bio: optionalText("Bio", 2000),
+  avatarUrl: optionalText("Avatar URL", 2000).refine(
+    (v) => !v || (URL.canParse(v) && /^https?:$/.test(new URL(v).protocol)),
+    "Avatar URL must be a valid http or https address"
+  ),
+});
+
+export const selfUploadBody = z.object({ claimedIssuerName: text("claimedIssuerName", 200), ...credentialFields });
+export const issueCredentialBody = z.object({ candidateEmail: email, ...credentialFields });
+export const rejectBody = z.object({ rejectionReason: text("A rejection reason", 1000) });
+export const revokeBody = z.object({ reason: optionalText("Reason", 1000) });

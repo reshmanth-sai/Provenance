@@ -82,9 +82,11 @@ router.get("/u/:username", profileLimiter, async (req: Request<{ username: strin
   try {
     const profile = await prisma.candidateProfile.findUnique({
       where: { publicUsername: username },
+      include: { user: { select: { emailVerifiedAt: true } } },
     });
 
-    if (!profile) {
+    // An unconfirmed address may belong to someone else, so nothing is published under it.
+    if (!profile || !profile.user.emailVerifiedAt) {
       res.status(404).json({ error: "Candidate profile not found" });
       return;
     }

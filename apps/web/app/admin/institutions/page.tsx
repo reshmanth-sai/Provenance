@@ -25,11 +25,10 @@ interface InstitutionItem {
   approvedAt: string | null;
   createdAt: string;
   members?: Array<{
-    id: string;
     role: string;
     user: {
-      id: string;
       email: string;
+      emailVerifiedAt: string | null;
     };
   }>;
 }
@@ -259,7 +258,7 @@ export default function AdminInstitutionsPage() {
                     {inst.members && inst.members.length > 0 && (
                       <p className="text-[11px] text-gray-400 flex items-center gap-1 pt-0.5">
                         <Users className="w-3 h-3" />
-                        <span>Registered Staff: {inst.members.map((m) => m.user.email).join(", ")}</span>
+                        <span>Registered Staff: {inst.members.map((m) => m.user.email + (m.user.emailVerifiedAt ? "" : " (email not confirmed)")).join(", ")}</span>
                       </p>
                     )}
 

@@ -34,6 +34,8 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+      SMTP_URL: ${SMTP_URL:?set SMTP_URL, or "console" to print emails to the log}
+      MAIL_FROM: ${MAIL_FROM:-Provenance <no-reply@localhost>}
       STORAGE_DIR: /app/storage/uploads
       ISSUER_LOOKUP_ENABLED: ${ISSUER_LOOKUP_ENABLED:-true}
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}

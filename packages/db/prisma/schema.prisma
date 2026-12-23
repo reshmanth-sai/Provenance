@@ -13,7 +13,10 @@ model User {
   email             String                @unique
   passwordHash      String
   role              String                // candidate | issuer_staff | platform_admin
+  emailVerifiedAt   DateTime?
   createdAt         DateTime              @default(now())
+  sessions          Session[]
+  emailTokens       EmailToken[]
   profile           CandidateProfile?
   documents         Document[]
   credentials       Credential[]
@@ -24,6 +27,28 @@ model User {
   auditLogs         AuditLog[]
   approvedIssuers   Issuer[]              @relation("IssuerApprover")
   resolvedRequests  VerificationRequest[] @relation("RequestResolver")
+}
+
+/// One signed-in browser. Deleting the row ends that session at the next token refresh.
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Single-use emailed link. Only the SHA-256 of the token is stored.
+model EmailToken {
+  tokenHash String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   String // verify_email | reset_password
+  expiresAt DateTime
+
+  @@index([userId, purpose])
 }
 
 model CandidateProfile {

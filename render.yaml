@@ -26,6 +26,10 @@ services:
         sync: false # Neon pooled URL (host contains -pooler)
       - key: DATABASE_URL_UNPOOLED
         sync: false # Neon direct URL, used only by migrations
+      - key: SMTP_URL
+        sync: false # smtps://user:password@host:465
+      - key: MAIL_FROM
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_REFRESH_SECRET

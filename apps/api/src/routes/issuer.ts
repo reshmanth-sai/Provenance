@@ -3,6 +3,9 @@ import crypto from "crypto";
 import { Router, Request, Response } from "express";
 import { prisma, hashPassword } from "@provenance/db";
 import { authenticateToken, requireRole, requireApprovedIssuer } from "../middleware/auth.js";
+import { HttpError, sendError, validateBody } from "../lib/http.js";
+import { issueCredentialBody, rejectBody, revokeBody } from "../lib/schemas.js";
+import { sendClaimEmail } from "../services/account.js";
 import { appendChainEvent, verifyChain, verifyEvents } from "../services/hash-chain.js";
 import { getDocumentFilePath } from "../services/file-storage.js";
 
@@ -182,22 +185,6 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
   }
 });
 
-/** Thrown inside a transaction to roll it back and answer with an HTTP error. */
-class HttpError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
-
-function sendError(res: Response, error: unknown, fallback: string): void {
-  if (error instanceof HttpError) {
-    res.status(error.status).json({ error: error.message });
-    return;
-  }
-  console.error(fallback, error);
-  res.status(500).json({ error: fallback });
-}
-
 /**
  * POST /issuer/verification-requests/:id/approve
  * In one transaction: claim the pending request, mark the credential verified, append the chain event.
@@ -258,17 +245,11 @@ router.post("/verification-requests/:id/approve", async (req: Request<{ id: stri
  * POST /issuer/verification-requests/:id/reject
  * Rejects a pending request with a stored reason. No chain event is created.
  */
-router.post("/verification-requests/:id/reject", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+router.post("/verification-requests/:id/reject", validateBody(rejectBody), async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   const { id } = req.params;
   const issuerId = req.issuer!.id;
   const actorUserId = req.user!.id;
-  const rawReason = req.body?.rejectionReason;
-  const rejectionReason = typeof rawReason === "string" ? rawReason.trim().slice(0, 1000) : "";
-
-  if (!rejectionReason) {
-    res.status(400).json({ error: "A rejection reason is required" });
-    return;
-  }
+  const { rejectionReason } = req.body;
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -302,31 +283,16 @@ router.post("/verification-requests/:id/reject", async (req: Request<{ id: strin
  * POST /issuer/credentials (Direct Issuance)
  * Issues a new credential directly from the institution, appending an 'issued' chain event.
  */
-router.post("/credentials", async (req: Request, res: Response): Promise<void> => {
-  const { candidateEmail, credentialType, credentialTitle, issueDate, certificateNumber } = req.body;
+router.post("/credentials", validateBody(issueCredentialBody), async (req: Request, res: Response): Promise<void> => {
+  const { candidateEmail: cleanEmail, credentialType, credentialTitle, certificateNumber } = req.body;
+  const parsedIssueDate: Date = req.body.issueDate ?? new Date();
   const issuerId = req.issuer!.id;
   const actorUserId = req.user!.id;
-
-  if (!candidateEmail || !credentialType || !credentialTitle) {
-    res.status(400).json({ error: "Missing required fields: candidateEmail, credentialType, credentialTitle" });
-    return;
-  }
-
-  const cleanEmail = String(candidateEmail).toLowerCase().trim();
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
-    res.status(400).json({ error: "candidateEmail is not a valid email address" });
-    return;
-  }
-  const parsedIssueDate = issueDate ? new Date(issueDate) : new Date();
-  if (Number.isNaN(parsedIssueDate.getTime())) {
-    res.status(400).json({ error: "issueDate is not a valid date" });
-    return;
-  }
 
   try {
     const placeholderHash = await hashPassword(crypto.randomUUID());
 
-    const { credential, chainEvent } = await prisma.$transaction(async (tx) => {
+    const { candidate, credential, chainEvent } = await prisma.$transaction(async (tx) => {
       // Find the candidate, or provision one, inside the same transaction so a failure leaves no orphan account.
       let candidate = await tx.user.findUnique({ where: { email: cleanEmail } });
       if (candidate && candidate.role !== "candidate") {
@@ -343,24 +309,30 @@ router.post("/credentials", async (req: Request, res: Response): Promise<void> =
             name: cleanEmail.split("@")[0],
           },
         });
+      } else if (!candidate.emailVerifiedAt) {
+        // Whoever registered this address never proved they own it. Lock them out, so only the
+        // person who receives the claim email can open the account.
+        await tx.user.update({ where: { id: candidate.id }, data: { passwordHash: placeholderHash } });
+        await tx.session.deleteMany({ where: { userId: candidate.id } });
+        await tx.emailToken.deleteMany({ where: { userId: candidate.id } });
       }
 
       const credential = await tx.credential.create({
         data: {
-          candidateId: candidate!.id,
+          candidateId: candidate.id,
           issuerId,
           source: "issuer_issued",
           status: "verified",
-          credentialType: credentialType.trim(),
-          credentialTitle: credentialTitle.trim(),
+          credentialType,
+          credentialTitle,
           issueDate: parsedIssueDate,
-          certificateNumber: certificateNumber ? certificateNumber.trim() : null,
+          certificateNumber,
         },
       });
       const chainEvent = await appendChainEvent(tx, issuerId, credential.id, "issued", {
         credentialId: credential.id,
         issuerId,
-        candidateId: candidate!.id,
+        candidateId: candidate.id,
         credentialType: credential.credentialType,
         credentialTitle: credential.credentialTitle,
         issueDate: parsedIssueDate.toISOString(),
@@ -369,8 +341,12 @@ router.post("/credentials", async (req: Request, res: Response): Promise<void> =
         issuedAt: new Date().toISOString(),
         issuedBy: actorUserId,
       }, actorUserId);
-      return { credential, chainEvent };
+      return { candidate, credential, chainEvent };
     });
+    if (!candidate.emailVerifiedAt) {
+      // The credential is already on the chain, so a mail problem must not report failure.
+      await sendClaimEmail(candidate, req.issuer!.name, credentialTitle).catch((e) => console.error("Claim email error:", e));
+    }
 
     res.status(201).json({
       message: "Credential directly issued and committed to hash chain",
@@ -386,12 +362,11 @@ router.post("/credentials", async (req: Request, res: Response): Promise<void> =
  * POST /issuer/credentials/:id/revoke
  * In one transaction: flip verified -> revoked (only once) and append the revoked chain event.
  */
-router.post("/credentials/:id/revoke", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+router.post("/credentials/:id/revoke", validateBody(revokeBody), async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   const { id } = req.params;
   const issuerId = req.issuer!.id;
   const actorUserId = req.user!.id;
-  const rawReason = req.body?.reason;
-  const reason = (typeof rawReason === "string" && rawReason.trim().slice(0, 1000)) || "Revoked by issuing authority";
+  const reason = req.body.reason ?? "Revoked by issuing authority";
 
   try {
     const result = await prisma.$transaction(async (tx) => {

@@ -24,7 +24,7 @@ router.get("/institutions", async (req: Request, res: Response): Promise<void> =
     const institutions = await prisma.issuer.findMany({
       where: whereClause,
       orderBy: { createdAt: "desc" },
-      include: { members: { select: { role: true, user: { select: { email: true } } } } },
+      include: { members: { select: { role: true, user: { select: { email: true, emailVerifiedAt: true } } } } },
     });
 
     res.status(200).json({ institutions });
@@ -72,6 +72,14 @@ router.post("/institutions/:id/approve", async (req: Request<{ id: string }>, re
 
     if (existing.status !== "pending") {
       res.status(409).json({ error: `This institution is already ${existing.status}` });
+      return;
+    }
+
+    const confirmedStaff = await prisma.issuerUser.count({
+      where: { issuerId: id, user: { emailVerifiedAt: { not: null } } },
+    });
+    if (confirmedStaff === 0) {
+      res.status(409).json({ error: "No staff member has confirmed their email yet, so nobody has proved they belong to this institution" });
       return;
     }
 

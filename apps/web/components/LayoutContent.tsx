@@ -2,6 +2,7 @@
 
 import React from "react";
 import { usePathname } from "next/navigation";
+import VerifyEmailBanner from "./VerifyEmailBanner";
 
 export default function LayoutContent({
   children,
@@ -17,6 +18,7 @@ export default function LayoutContent({
 
   return (
     <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <VerifyEmailBanner />
       {children}
     </main>
   );

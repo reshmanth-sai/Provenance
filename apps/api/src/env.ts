@@ -1,0 +1,34 @@
+import "dotenv/config";
+import { z } from "zod";
+
+const secret = z.string("is not set").min(32, "must be at least 32 characters (openssl rand -base64 48)");
+const isProd = process.env.NODE_ENV === "production";
+
+const schema = z
+  .object({
+    NODE_ENV: z.string().default("development"),
+    PORT: z.coerce.number().int().min(0).max(65535).default(4000),
+    DATABASE_URL: z.string("is not set"),
+    JWT_SECRET: secret,
+    JWT_REFRESH_SECRET: secret,
+    JWT_ACCESS_EXPIRY: z.string().default("15m"),
+    CORS_ORIGIN: z.string().default("http://localhost:3000"),
+    FRONTEND_URL: z.url().default("http://localhost:3000"),
+    COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default(isProd ? "none" : "lax"),
+    // "console" prints emails, including sign-in links, to the log. Fine locally; production must choose explicitly.
+    SMTP_URL: isProd ? z.string('is not set (use "console" to print emails to the log)') : z.string().default("console"),
+    MAIL_FROM: z.string().default("Provenance <no-reply@localhost>"),
+  })
+  .refine((e) => e.JWT_SECRET !== e.JWT_REFRESH_SECRET, {
+    path: ["JWT_REFRESH_SECRET"],
+    message: "must differ from JWT_SECRET",
+  });
+
+// `KEY=""` in an env file means "not set".
+const parsed = schema.safeParse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== "")));
+if (!parsed.success) {
+  const lines = parsed.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`);
+  throw new Error(`Fatal: invalid environment. See .env.example.\n${lines.join("\n")}`);
+}
+
+export const env = parsed.data;

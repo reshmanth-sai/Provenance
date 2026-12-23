@@ -71,10 +71,11 @@ async function main() {
 
   const adminUser = await prisma.user.upsert({
     where: { email: adminEmail },
-    update: { passwordHash: adminHash, role: "platform_admin" },
+    update: { passwordHash: adminHash, emailVerifiedAt: new Date(), role: "platform_admin" },
     create: {
       email: adminEmail,
       passwordHash: adminHash,
+      emailVerifiedAt: new Date(),
       role: "platform_admin",
     },
   });
@@ -86,10 +87,11 @@ async function main() {
 
   const acmeStaffUser = await prisma.user.upsert({
     where: { email: acmeStaffEmail },
-    update: { passwordHash: acmeStaffHash, role: "issuer_staff" },
+    update: { passwordHash: acmeStaffHash, emailVerifiedAt: new Date(), role: "issuer_staff" },
     create: {
       email: acmeStaffEmail,
       passwordHash: acmeStaffHash,
+      emailVerifiedAt: new Date(),
       role: "issuer_staff",
     },
   });
@@ -129,10 +131,11 @@ async function main() {
 
   const stanfordStaffUser = await prisma.user.upsert({
     where: { email: stanfordStaffEmail },
-    update: { passwordHash: stanfordStaffHash, role: "issuer_staff" },
+    update: { passwordHash: stanfordStaffHash, emailVerifiedAt: new Date(), role: "issuer_staff" },
     create: {
       email: stanfordStaffEmail,
       passwordHash: stanfordStaffHash,
+      emailVerifiedAt: new Date(),
       role: "issuer_staff",
     },
   });
@@ -172,10 +175,11 @@ async function main() {
 
   const apexStaffUser = await prisma.user.upsert({
     where: { email: apexStaffEmail },
-    update: { passwordHash: apexStaffHash, role: "issuer_staff" },
+    update: { passwordHash: apexStaffHash, emailVerifiedAt: new Date(), role: "issuer_staff" },
     create: {
       email: apexStaffEmail,
       passwordHash: apexStaffHash,
+      emailVerifiedAt: new Date(),
       role: "issuer_staff",
     },
   });
@@ -215,10 +219,11 @@ async function main() {
 
   const alexUser = await prisma.user.upsert({
     where: { email: alexEmail },
-    update: { passwordHash: candidateHash, role: "candidate" },
+    update: { passwordHash: candidateHash, emailVerifiedAt: new Date(), role: "candidate" },
     create: {
       email: alexEmail,
       passwordHash: candidateHash,
+      emailVerifiedAt: new Date(),
       role: "candidate",
     },
   });
@@ -244,10 +249,11 @@ async function main() {
   const claraEmail = "clara.oswald@example.com";
   const claraUser = await prisma.user.upsert({
     where: { email: claraEmail },
-    update: { passwordHash: candidateHash, role: "candidate" },
+    update: { passwordHash: candidateHash, emailVerifiedAt: new Date(), role: "candidate" },
     create: {
       email: claraEmail,
       passwordHash: candidateHash,
+      emailVerifiedAt: new Date(),
       role: "candidate",
     },
   });
@@ -273,10 +279,11 @@ async function main() {
   const devonEmail = "devon.miles@example.com";
   const devonUser = await prisma.user.upsert({
     where: { email: devonEmail },
-    update: { passwordHash: candidateHash, role: "candidate" },
+    update: { passwordHash: candidateHash, emailVerifiedAt: new Date(), role: "candidate" },
     create: {
       email: devonEmail,
       passwordHash: candidateHash,
+      emailVerifiedAt: new Date(),
       role: "candidate",
     },
   });

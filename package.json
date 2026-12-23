@@ -6,8 +6,8 @@
     "node": ">=22.12"
   },
   "workspaces": [
-    "apps/*",
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "scripts": {
     "dev": "npm run dev --workspace=@provenance/web",
@@ -25,6 +25,8 @@
     "start:web": "npm run start --workspace=@provenance/web",
     "db:deploy": "npm --workspace=@provenance/db run migrate:deploy",
     "db:backup": "bash scripts/db-backup.sh",
+    "test": "npm test --workspace=@provenance/api",
+    "test:integration": "npm run test:integration --workspace=@provenance/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "gate": "bash scripts/gate.sh"
   }

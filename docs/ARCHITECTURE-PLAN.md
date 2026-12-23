@@ -387,15 +387,17 @@ Estimates assume one developer working with AI help, and are rough.
 
 **Done when:** an issuer can log out on a phone ✔; a test proves that editing one entry breaks verification ✔; `npm audit` shows no critical findings ✔.
 
-### Phase 1: foundations (1–2 weeks)
-- [ ] **Tests and CI:** Vitest unit tests (chain, canonical JSON, connectors), Supertest API tests, and GitHub Actions running a Neon branch per PR.
-- [ ] **Validation and docs:** zod on every route, plus OpenAPI and a typed client.
-- [ ] **Better Auth:** email verification, password reset, database sessions, organizations and invites, passkeys and 2FA for staff and admins.
+### Phase 1: foundations (1–2 weeks) — in progress on `phase-1-foundations`
+- [x] **Tests and CI:** API integration tests against a real Postgres (node:test) and GitHub Actions: build, typecheck, tests, migration drift check, audit and Docker image builds. CI uses a throwaway Postgres container, so it needs no Neon account or secrets.
+- [x] **Validation:** a zod schema on every route that accepts a body, and the whole environment is validated at startup.
+- [x] **Accounts:** email confirmation, password reset, claim links for candidates who were issued a credential, server-side sessions, per-account sign-in throttling. Built on the existing auth instead of Better Auth: it needed no password migration and no rewrite of every protected route. Revisit when adding passkeys / 2FA.
+- [ ] **Staff security:** 2FA or passkeys for staff and admins, and staff invites.
 - [ ] **Domain proof:** DNS TXT verification for institutions, shown to the admin.
-- [ ] **Storage:** move files to object storage and migrate existing files.
-- [ ] **Background worker:** pg-boss with non-blocking OCR, preview images and email sending.
+- [ ] **Storage:** move files to object storage (S3-compatible, with the local folder as the offline stand-in).
+- [ ] **Background worker:** pg-boss with non-blocking OCR, preview images and email retries.
+- [ ] **API docs:** OpenAPI generated from the zod schemas.
 - [ ] **Schema:** enums, constraints and retention.
-- [ ] **Runtime:** Node 24 LTS, Express 5, and pino plus Sentry.
+- [ ] **Observability:** pino plus Sentry.
 
 **Done when:** uploads survive a redeploy; one slow OCR does not slow other users; CI is green on every PR.
 
@@ -445,7 +447,7 @@ Estimates assume one developer working with AI help, and are rough.
 | 3 | **Hosting budget:** stay free (cold starts, no persistent disk) or a small paid tier? | A small paid tier for the API, worker and database (a pg-boss worker keeps Neon awake; Vercel Hobby forbids commercial use). |
 | 4 | **Visual direction:** calm and official, or keep the dark "terminal" brand? | Calm and official, with dark mode as an option. |
 | 5 | **Mobile:** PWA first, or a native app now? | PWA first. Native only if push or wallet needs prove it. |
-| 6 | **Auth:** adopt Better Auth, or extend the current custom JWT code? | Better Auth. |
+| 6 | **Auth:** adopt Better Auth, or extend the current custom JWT code? | Decided in Phase 1: extended the current code. |
 
 ---
 

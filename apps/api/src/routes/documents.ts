@@ -2,6 +2,8 @@ import { Router, Request, Response } from "express";
 import multer from "multer";
 import { rateLimit } from "express-rate-limit";
 import { prisma } from "@provenance/db";
+import { validateBody } from "../lib/http.js";
+import { selfUploadBody } from "../lib/schemas.js";
 import { authenticateToken, requireRole } from "../middleware/auth.js";
 import { validateAndStoreFile } from "../services/file-storage.js";
 import { runDocumentAnalysisPipeline } from "../services/analysis-pipeline.js";
@@ -40,6 +42,7 @@ router.post(
   "/self-upload",
   uploadLimiter,
   upload.single("file"),
+  validateBody(selfUploadBody),
   async (req: Request, res: Response): Promise<void> => {
     try {
       const candidateId = req.user!.id;
@@ -65,22 +68,9 @@ router.post(
         claimedIssuerName,
         credentialType,
         credentialTitle,
-        issueDate,
+        issueDate: parsedIssueDate,
         certificateNumber,
       } = req.body;
-
-      if (!claimedIssuerName || !credentialType || !credentialTitle) {
-        res.status(400).json({
-          error: "claimedIssuerName, credentialType, and credentialTitle are required fields",
-        });
-        return;
-      }
-
-      const parsedIssueDate = issueDate ? new Date(issueDate) : null;
-      if (parsedIssueDate && Number.isNaN(parsedIssueDate.getTime())) {
-        res.status(400).json({ error: "issueDate is not a valid date" });
-        return;
-      }
 
       // Stage 1: File Validation (magic bytes check)
       // IF THIS CHECK FAILS, REJECT WITH 400 AND CREATE ZERO DATABASE ROWS.
@@ -270,10 +260,17 @@ router.post("/:id/request-verification", async (req: Request<{ id: string }>, re
 
     const document = await prisma.document.findFirst({
       where: { id, candidateId },
+      include: { candidate: { select: { emailVerifiedAt: true } } },
     });
 
     if (!document) {
       res.status(404).json({ error: "Document not found or access denied" });
+      return;
+    }
+
+    // The reviewer sees this address as the candidate's identity, so it must be theirs.
+    if (!document.candidate.emailVerifiedAt) {
+      res.status(403).json({ error: "Confirm your email address before requesting verification" });
       return;
     }
 

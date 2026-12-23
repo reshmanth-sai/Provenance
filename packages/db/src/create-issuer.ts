@@ -50,11 +50,13 @@ Example:
     where: { email: staffEmail.toLowerCase().trim() },
     update: {
       passwordHash,
+      emailVerifiedAt: new Date(),
       role: "issuer_staff",
     },
     create: {
       email: staffEmail.toLowerCase().trim(),
       passwordHash,
+      emailVerifiedAt: new Date(),
       role: "issuer_staff",
     },
   });

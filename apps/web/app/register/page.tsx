@@ -17,10 +17,11 @@ export default function RegisterPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (user && user.role === "candidate") {
+    // While submitting, handleSubmit sends the new user to create a profile instead.
+    if (user && user.role === "candidate" && !submitting) {
       router.push("/dashboard");
     }
-  }, [user, router]);
+  }, [user, router, submitting]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,8 +1,8 @@
+import { env } from "./env.js"; // first: validates the environment before anything uses it
 import express, { Request, Response } from "express";
 import cors from "cors";
 import { MulterError } from "multer";
 import cookieParser from "cookie-parser";
-import dotenv from "dotenv";
 import { rateLimit } from "express-rate-limit";
 import { prisma } from "@provenance/db";
 import authRoutes from "./routes/auth.js";
@@ -14,19 +14,13 @@ import publicRoutes from "./routes/public.js";
 import { recordSecurityEvent } from "./services/security-logger.js";
 import { checkRasterizerAvailability } from "./services/pdf-rasterizer.js";
 
-dotenv.config();
-
-if (!process.env.DATABASE_URL) {
-  throw new Error("Fatal: DATABASE_URL is not set. Copy .env.example to .env and fill it in. Refusing to boot.");
-}
-
 const app = express();
-const port = process.env.PORT || 4000;
+
 
 // Trust first proxy (reverse proxy / load balancer like Nginx, Cloudflare, Render, AWS ALB)
 app.set("trust proxy", 1);
 
-const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")
+const allowedOrigins = env.CORS_ORIGIN
   .split(",")
   .map((o) => o.trim())
   .filter(Boolean);
@@ -70,7 +64,7 @@ app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  if (process.env.NODE_ENV === "production") {
+  if (env.NODE_ENV === "production") {
     res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
   }
   next();
@@ -80,6 +74,8 @@ app.use((_req, res, next) => {
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
+  // Every page load refreshes; counting those would sign out offices that share one IP.
+  skip: (req) => req.path === "/refresh",
   message: { error: "Too many requests from this IP, please try again later." },
   standardHeaders: true,
   legacyHeaders: false,
@@ -132,15 +128,18 @@ app.use((err: any, _req: Request, res: Response, _next: express.NextFunction) =>
   res.status(500).json({ error: "Internal server error" });
 });
 
-app.listen(port, (err) => {
-  if (err) throw err; // Express 5 reports listen failures (e.g. port in use) here
-  console.log(`API server running on port ${port}`);
-  const rast = checkRasterizerAvailability();
-  if (!rast.available) {
-    console.warn("[WARN] No PDF rasterizer found (neither 'pdftoppm' nor 'sips' is in PATH). PDF visual analysis and OCR fallback will fail.");
-  } else {
-    console.log(`[INFO] PDF rasterization engine active: ${rast.engine}`);
-  }
-});
+// Tests import the app and pick their own port.
+if (require.main === module) {
+  app.listen(env.PORT, (err) => {
+    if (err) throw err; // Express 5 reports listen failures (e.g. port in use) here
+    console.log(`API server running on port ${env.PORT}`);
+    const rast = checkRasterizerAvailability();
+    if (!rast.available) {
+      console.warn("[WARN] No PDF rasterizer found (neither 'pdftoppm' nor 'sips' is in PATH). PDF visual analysis and OCR fallback will fail.");
+    } else {
+      console.log(`[INFO] PDF rasterization engine active: ${rast.engine}`);
+    }
+  });
+}
 
 export default app;

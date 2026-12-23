@@ -21,11 +21,13 @@ async function main() {
     where: { email: email.toLowerCase().trim() },
     update: {
       passwordHash,
+      emailVerifiedAt: new Date(),
       role: "platform_admin",
     },
     create: {
       email: email.toLowerCase().trim(),
       passwordHash,
+      emailVerifiedAt: new Date(),
       role: "platform_admin",
     },
   });

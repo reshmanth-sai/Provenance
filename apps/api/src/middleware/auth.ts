@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { prisma, Issuer } from "@provenance/db";
+import { env } from "../env.js";
 import { recordSecurityEvent } from "../services/security-logger.js";
 
 export interface AuthUser {
@@ -24,22 +25,6 @@ declare global {
   }
 }
 
-export function getJwtSecrets(): { secret: string; refreshSecret: string } {
-  const secret = process.env.JWT_SECRET;
-  const refreshSecret = process.env.JWT_REFRESH_SECRET;
-
-  if (!secret || secret.length < 32) {
-    throw new Error("Fatal: JWT_SECRET environment variable is unset or shorter than 32 characters. Refusing to boot.");
-  }
-  if (!refreshSecret || refreshSecret.length < 32) {
-    throw new Error("Fatal: JWT_REFRESH_SECRET environment variable is unset or shorter than 32 characters. Refusing to boot.");
-  }
-
-  return { secret, refreshSecret };
-}
-
-export const { secret: JWT_SECRET, refreshSecret: JWT_REFRESH_SECRET } = getJwtSecrets();
-
 /**
  * Global authentication middleware: strictly requires Authorization: Bearer <token> header.
  * Query string token parameter is NOT permitted on standard API endpoints.
@@ -58,7 +43,7 @@ export function authenticateToken(req: Request, res: Response, next: NextFunctio
   }
 
   try {
-    const payload = jwt.verify(token, JWT_SECRET) as JwtTokenPayload;
+    const payload = jwt.verify(token, env.JWT_SECRET) as JwtTokenPayload;
     req.user = {
       id: payload.userId,
       email: payload.email,
