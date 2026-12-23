@@ -23,7 +23,9 @@ services:
       - key: ISSUER_LOOKUP_ENABLED
         value: "true"
       - key: DATABASE_URL
-        sync: false
+        sync: false # Neon pooled URL (host contains -pooler)
+      - key: DATABASE_URL_UNPOOLED
+        sync: false # Neon direct URL, used only by migrations
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_REFRESH_SECRET

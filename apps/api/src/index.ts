@@ -15,6 +15,10 @@ import { checkRasterizerAvailability } from "./services/pdf-rasterizer.js";
 
 dotenv.config();
 
+if (!process.env.DATABASE_URL) {
+  throw new Error("Fatal: DATABASE_URL is not set. Copy .env.example to .env and fill it in. Refusing to boot.");
+}
+
 const app = express();
 const port = process.env.PORT || 4000;
 
