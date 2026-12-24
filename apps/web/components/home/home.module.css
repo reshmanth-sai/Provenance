@@ -90,6 +90,36 @@
 .chain em { font-style: normal; display: inline-flex; align-items: center; min-height: 34px; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .chainState { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 18px; }
 
+.cheat { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 36px clamp(32px, 7vw, 120px); margin-top: clamp(40px, 5vw, 72px); }
+.cheat fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.cheat legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.cheat label { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 16px; padding: 17px 0; border-bottom: 1px solid var(--rule); cursor: pointer; color: var(--soft); }
+.cheat label:first-of-type { border-top: 1px solid var(--ink); }
+.cheat input { width: 20px; height: 20px; margin: 4px 0 0; accent-color: var(--petrol); }
+.cheat label b { display: block; font-weight: 500; font-size: 20px; letter-spacing: -0.01em; color: var(--ink); }
+/* Tall enough for the longest answer, so the list below stays still. */
+.caught { min-height: 188px; }
+.caught h3 { font-size: clamp(28px, 3vw, 42px); line-height: 1.08; letter-spacing: -0.015em; }
+.caught[data-tone="good"] h3 { color: var(--petrol); }
+.caught[data-tone="bad"] h3 { color: var(--bad); }
+.caught p { margin-top: 12px; color: var(--soft); max-width: 32em; }
+.cheat ul { list-style: none; margin: 22px 0 0; padding: 0; border-top: 1px solid var(--ink); }
+.cheat li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+
+.path { list-style: none; counter-reset: step; margin-top: clamp(40px, 5vw, 72px); padding: 0; border-top: 1px solid var(--ink); }
+.path li { counter-increment: step; display: grid; grid-template-columns: 2.2em minmax(0, 1fr) minmax(0, 1.25fr); gap: 10px clamp(16px, 3vw, 48px); padding: 30px 0; border-bottom: 1px solid var(--rule); align-items: baseline; }
+.path li::before { content: counter(step); font-family: var(--font-caslon), Georgia, serif; font-size: clamp(25px, 2.7vw, 38px); line-height: 1.1; color: var(--petrol); }
+.path h3 { font-size: clamp(25px, 2.7vw, 38px); line-height: 1.1; letter-spacing: -0.012em; }
+.path p { color: var(--soft); }
+.sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px clamp(32px, 7vw, 120px); margin-top: clamp(40px, 5vw, 72px); }
+.sides h3 { font-size: clamp(25px, 2.7vw, 38px); margin-bottom: 18px; }
+.sides ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+.sides li { padding: 14px 0; border-bottom: 1px solid var(--rule); }
+.band .code { margin-top: 40px; padding: 22px 24px; overflow-x: auto; background: var(--paper); border: 1px solid var(--rule); border-radius: 3px; font: 14px/1.65 var(--font-mono), monospace; }
+.opening { max-width: 1280px; margin: auto; box-sizing: content-box; padding: clamp(48px, 7vw, 104px) max(5vw, 20px) 0; }
+.opening h1 { font-size: clamp(46px, 7vw, 100px); line-height: 0.99; letter-spacing: -0.025em; max-width: 11em; }
+.opening p { margin-top: 24px; font-size: 20px; color: var(--soft); max-width: 34em; }
+
 .limits { display: grid; margin-top: clamp(40px, 5vw, 72px); border-top: 1px solid var(--ink); }
 .limits > div { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px clamp(32px, 7vw, 120px); padding: 30px 0; border-bottom: 1px solid var(--rule); align-items: baseline; }
 .limits h3 { font-size: clamp(25px, 2.7vw, 38px); line-height: 1.1; letter-spacing: -0.012em; }
@@ -115,7 +145,10 @@
 @media (max-width: 860px) {
   .hero { grid-template: minmax(350px, 46svh) auto auto / minmax(0, 1fr); padding: 40px 42px 46px; gap: 26px; }
   .corner, .corner:last-child { justify-self: stretch; max-width: none; }
-  .split, .under, .limits > div { grid-template-columns: minmax(0, 1fr); }
+  .split, .under, .limits > div, .cheat, .sides { grid-template-columns: minmax(0, 1fr); }
+  .path li { grid-template-columns: 1.6em minmax(0, 1fr); }
+  .path p { grid-column: 2; }
+  .caught { min-height: 0; }
   .under > div { position: static; }
   .pair { width: 47vw; margin-top: 14svh; }
   .chain { grid-template-columns: minmax(0, 1fr); }

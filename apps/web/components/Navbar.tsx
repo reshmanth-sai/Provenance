@@ -19,6 +19,7 @@ export default function Navbar() {
 
         <nav aria-label="Site" className="flex items-center gap-2 sm:gap-3 text-[15px] font-medium">
           <ThemeToggle />
+          {!inApp && <Link href="/how-it-works" className="hidden md:inline-flex min-h-11 items-center px-3 text-soft hover:text-ink transition-colors">How it works</Link>}
           {!inApp && <Link href="/verify" className="hidden sm:inline-flex min-h-11 items-center px-3 text-soft hover:text-ink transition-colors">Check a degree</Link>}
           {user && !inApp && <Link href={homeFor(user)} className={`${LINK} whitespace-nowrap`}>{user.role === "candidate" ? "Your degrees" : "Your work"}</Link>}
           {!user && !inApp && (

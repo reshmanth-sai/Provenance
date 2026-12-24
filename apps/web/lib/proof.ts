@@ -14,12 +14,18 @@ export type Outcome = "ok" | "bad" | "unknown";
 export interface Outcomes { details: Outcome; included: Outcome; signed: Outcome }
 
 type Bytes = Uint8Array<ArrayBuffer>;
-const utf8 = (text: string): Bytes => new TextEncoder().encode(text) as Bytes;
+export const utf8 = (text: string): Bytes => new TextEncoder().encode(text) as Bytes;
 const hex = (bytes: Bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const unhex = (text: string): Bytes => Uint8Array.from(text.match(/../g) ?? [], (b) => parseInt(b, 16));
 const sha256 = async (...parts: Bytes[]): Promise<Bytes> => new Uint8Array(await crypto.subtle.digest("SHA-256", await new Blob(parts).arrayBuffer()));
 
 const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+/** The form keys and signatures are published in: base58 after a "z". */
+export function base58(bytes: Bytes): string {
+  let text = "";
+  for (let n = BigInt(`0x${hex(bytes)}`); n > 0n; n /= 58n) text = BASE58[Number(n % 58n)] + text;
+  return "z" + "1".repeat(bytes.findIndex((b) => b !== 0)) + text;
+}
 /** Keys and signatures are written in base58 after a "z". Both have a known length. */
 function unbase58(text: string, length: number): Bytes {
   let n = 0n;
@@ -27,24 +33,24 @@ function unbase58(text: string, length: number): Bytes {
   return unhex(n.toString(16).padStart(length * 2, "0"));
 }
 
-/** Follows a path up the tree (RFC 9162, 2.1.3.2) and says whether it ends at the root. */
-async function leadsTo(root: string, fingerprint: string, index: number, size: number, path: string[]): Promise<boolean> {
+/** Follows a path up the tree (RFC 9162, 2.1.3.2) to the root it leads to. Null if it has the wrong length for its place. */
+export async function climb(fingerprint: string, index: number, size: number, path: string[]): Promise<string | null> {
   const [LEAF, PAIR] = [Uint8Array.of(0), Uint8Array.of(1)];
   let at = index, last = size - 1;
   let hash = await sha256(LEAF, unhex(fingerprint));
-  if (index < 0 || index >= size) return false;
+  if (index < 0 || index >= size) return null;
   for (const next of path.map(unhex)) {
-    if (last === 0) return false;
+    if (last === 0) return null;
     if (at % 2 === 1 || at === last) {
       hash = await sha256(PAIR, next, hash);
       while (at % 2 === 0 && at !== 0) [at, last] = [at >> 1, last >> 1];
     } else hash = await sha256(PAIR, hash, next);
     [at, last] = [at >> 1, last >> 1];
   }
-  return last === 0 && hex(hash) === root;
+  return last === 0 ? hex(hash) : null;
 }
 
-const line = (statement: string, name: string) => statement.split("\n").find((l) => l.startsWith(`${name} `))?.slice(name.length + 1) ?? "";
+export const line = (statement: string, name: string) => statement.split("\n").find((l) => l.startsWith(`${name} `))?.slice(name.length + 1) ?? "";
 
 async function verifySignature(statement: string, signature: string, publicKey: string): Promise<Outcome> {
   let key: CryptoKey;
@@ -80,7 +86,7 @@ export async function checkProof(id: string, { credential, verification, integri
   if (!proof.checkpoint) return outcomes;
   const { statement, signature } = proof.checkpoint;
   const root = line(statement, "root"), size = Number(line(statement, "entries"));
-  const included = await Promise.all(proof.entries.map((e, i) => leadsTo(root, fingerprints[i], entries[i].seq - 1, size, e.path ?? [])));
+  const included = await Promise.all(proof.entries.map(async (e, i) => root !== "" && root === (await climb(fingerprints[i], entries[i].seq - 1, size, e.path ?? []))));
   outcomes.included = included.every(Boolean) ? "ok" : "bad";
 
   const keyId = line(statement, "key");

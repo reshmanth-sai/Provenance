@@ -424,7 +424,7 @@ Estimates assume one developer working with AI help, and are rough.
 - [x] **Verify page:** a "How we checked" panel lists each check and who did it. The visitor's own browser redoes the fingerprint, the Merkle proof and the signature, and a mismatch replaces the verdict. The institution's domain, the timestamp and the whole-record check are still done by the API, and the page says so.
 - [x] **Public institution directory:** `/institutions` lists approved institutions with search, and each has a page with its proved web address, public key, latest summary and public files. It says so if the record no longer matches.
 - [x] **Verifiable PDF:** a graduate can download a confirmed degree as a one-page A4 certificate, made in their browser (`apps/web/lib/certificate.ts`). It has the degree's seal, a QR code to the check page, and the signed Open Badges file attached. The page itself is not signed (that needs a PAdES certificate), and it says not to rely on the print. Latin, Greek and Cyrillic names only.
-- [ ] **Bring back honest crypto claims** in the UI, because now they are true.
+- [x] **Bring back honest crypto claims** in the UI, because now they are true. On the homepage a visitor plays a dishonest Provenance, one step at a time, and the real checks answer. `/how-it-works` covers the steps, what is public, where trust is still needed, and commands that check a summary's timestamp without us.
 
 **Done when:** a credential downloaded today can be verified by an independent tool with Provenance switched off; revoking shows up for verifiers within one cache period.
 
