@@ -45,6 +45,7 @@ const SUMMARIES: Record<string, string> = {
   "GET /candidate/profile": "Your profile",
   "PUT /candidate/profile": "Create or update your profile",
   "GET /candidate/credentials": "Your credentials, including rejected ones",
+  "GET /candidate/credentials/{id}/signed": "Your confirmed credential as a signed Open Badges 3.0 file",
   "GET /candidate/push": "The key a browser needs to receive notifications, or null when they are off",
   "PUT /candidate/push": "Notify this browser when an institution decides",
   "POST /documents/self-upload": "Upload a document as a credential. Checks run in the background",
@@ -76,6 +77,7 @@ const SUMMARIES: Record<string, string> = {
   "GET /issuer/chain-audit": "Your hash chain, entry by entry",
   "GET /issuer/chain/verify": "Check that your hash chain is intact",
   "GET /u/{username}": "A candidate's public profile",
+  "GET /institutions/{issuerId}/did.json": "The public key that checks an institution's signed credentials",
   "GET /verify/{credentialId}": "Check a credential",
   "GET /verify/{credentialId}/qr": "QR code for a credential's verify page",
 };

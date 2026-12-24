@@ -17,6 +17,7 @@ interface Credential {
   issueDate: string | null;
   documentId: string | null;
   fingerprint: string | null;
+  canSign: boolean;
   rejectionReason: string | null;
 }
 
@@ -24,6 +25,7 @@ export default function CandidateDashboard() {
   const { user, apiFetch } = useAuth();
   const { data, error, reload } = useLoad<{ credentials: Credential[] }>("/candidate/credentials", "candidate");
   const [profile, setProfile] = useState<{ publicUsername: string; showName: boolean } | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
 
@@ -49,6 +51,24 @@ export default function CandidateDashboard() {
       setMessage({ text: (e as Error).message, bad: true });
     } finally {
       setAsking(null);
+    }
+  };
+
+  const download = async (c: Credential) => {
+    setSaving(c.id);
+    setMessage(null);
+    try {
+      const copy = await send(apiFetch, "GET", `/candidate/credentials/${c.id}/signed`);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(copy, null, 2)], { type: "application/json" }));
+      link.download = `${c.title} (signed copy).json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      setMessage({ text: `Your signed copy of ${c.title} is downloading. It includes your name, and tools that read Open Badges 3.0 can check it. It can’t show a later withdrawal, so send the check page link with it.` });
+    } catch (e) {
+      setMessage({ text: (e as Error).message, bad: true });
+    } finally {
+      setSaving(null);
     }
   };
 
@@ -89,6 +109,11 @@ export default function CandidateDashboard() {
                 <p>{c.institution ?? "No institution given"}{c.issueDate && `, ${issued(c.issueDate)}`}</p>
                 {c.rejectionReason && <p className={s.why}>{c.institution} said: {c.rejectionReason}</p>}
                 {c.status === "unverified" && <p>Only {c.institution ?? "the institution"} can confirm this. So far nobody has.</p>}
+                {c.canSign && (
+                  <button type="button" onClick={() => download(c)} disabled={saving !== null} className={s.link}>
+                    {saving === c.id ? "Signing…" : "Download signed copy"}<span className="sr-only">: {c.title}</span>
+                  </button>
+                )}
               </div>
               <CredentialStatus status={c.status} />
               <div className={s.actions}>

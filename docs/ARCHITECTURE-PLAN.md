@@ -416,8 +416,8 @@ Estimates assume one developer working with AI help, and are rough.
 **Done when:** every core flow works one-handed on a 390 px phone; axe finds no serious issues; the verify link shows a proper preview on WhatsApp and LinkedIn.
 
 ### Phase 3: real cryptographic trust (2–3 weeks)
-- [ ] **Signing keys:** institution keys in a KMS, `did:web` documents, key rotation.
-- [ ] **Signed credentials:** VC 2.0 / Open Badges 3.0 signed with Ed25519, downloadable JSON.
+- [ ] **Signing keys:** each institution has its own Ed25519 key, derived from `SIGNING_KEY`, and its public key is served at `/institutions/<id>/did.json` (`did:web`). Still to do: a KMS, and key rotation. Until then, changing `SIGNING_KEY` or the site address breaks every copy already downloaded.
+- [x] **Signed credentials:** a graduate can download a confirmed degree as an Open Badges 3.0 / VC 2.0 file, signed with `eddsa-rdfc-2022` at that moment and only if it still matches the record. A test checks it with the Digital Credentials Consortium's library, given only a saved public key. The file cannot show a later withdrawal until the status list exists, and says so.
 - [ ] **Revocation:** a Bitstring Status List for revoked credentials.
 - [ ] **Checkpoints:** signed log checkpoints every hour, plus an RFC 3161 timestamp.
 - [ ] **Verify page:** checks the signature, status and checkpoint, with a "How we checked" panel.

@@ -20,6 +20,8 @@ const schema = z
     MAIL_FROM: z.string().default("Provenance <no-reply@localhost>"),
     // Shared with the web app, so its lookups count against each visitor. Unset, they all share one limit.
     WEB_SERVER_KEY: secret.optional(),
+    // Signs downloadable copies of degrees. Unset turns them off. Changing it, or FRONTEND_URL, breaks every copy already downloaded.
+    SIGNING_KEY: secret.optional(),
     // Notifications on graduates' devices. Unset turns them off; emails still go out. Make a pair with: npx web-push generate-vapid-keys
     VAPID_PUBLIC_KEY: z.string().regex(/^[\w-]{87}$/, "is not a VAPID public key").optional(),
     VAPID_PRIVATE_KEY: z.string().regex(/^[\w-]{43}$/, "is not a VAPID private key").optional(),

@@ -37,6 +37,7 @@ Object.assign(process.env, {
   ISSUER_LOOKUP_ENABLED: "false",
   SMTP_URL: "console",
   WEB_SERVER_KEY: "w".repeat(40),
+  SIGNING_KEY: "s".repeat(40),
   SECURITY_ALERT_WEBHOOK_URL: "",
 });
 
@@ -425,6 +426,78 @@ test("a name is shown only if the institution recorded it, the graduate allows i
   const erased = await check();
   assert.deepEqual([erased.integrity.chainValid, erased.credential.name], [true, null], "a name can be erased without breaking the record");
   assert.equal(await onPage(), null);
+});
+
+/** Checks a file with the Digital Credentials Consortium's verifier, given only a saved public key. Any other address fails. */
+async function checkCopy(copy: any, didDocument: any) {
+  // @ts-expect-error these packages ship no types
+  const [vc, { DataIntegrityProof }, { cryptosuite }, v2, ob] = await Promise.all([import("@digitalcredentials/vc"), import("@digitalcredentials/data-integrity"), import("@digitalcredentials/eddsa-rdfc-2022-cryptosuite"), import("@digitalcredentials/credentials-v2-context"), import("@digitalcredentials/open-badges-context")]);
+  const [method] = didDocument.verificationMethod;
+  const known = new Map<string, unknown>([
+    ...v2.contexts, ...(ob.default ?? ob).contexts,
+    [didDocument.id, didDocument],
+    [method.id, { "@context": "https://w3id.org/security/multikey/v1", ...method }],
+  ]);
+  const documentLoader = async (url: string) => {
+    if (!known.has(url)) throw new Error(`Tried to load ${url}`);
+    return { contextUrl: null, documentUrl: url, document: known.get(url) };
+  };
+  return vc.verifyCredential({ credential: copy, suite: new DataIntegrityProof({ cryptosuite }), documentLoader });
+}
+
+test("a signed copy checks out in an independent tool without this server, and only if nothing was edited", async () => {
+  const uni = await institution("signer");
+  const c = await candidate("signed");
+  const { json } = await issue(uni.token, c.email, "MSc “Physics” é", "Asha Devi Rao");
+  const id = json.credential.id;
+  const fetchCopy = (token = c.token) => call("GET", `/candidate/credentials/${id}/signed`, undefined, { token });
+  const keyFile = () => call("GET", `/institutions/${uni.id}/did.json`);
+  const offered = async () => (await call("GET", "/candidate/credentials", undefined, { token: c.token })).json.credentials[0].canSign;
+
+  const { status, json: copy } = await fetchCopy();
+  const did = (await keyFile()).json;
+  assert.equal(status, 200);
+  assert.equal(await offered(), true);
+  assert.equal(did.id, `did:web:web.test:institutions:${uni.id}`);
+  assert.equal(copy.issuer.id, did.id);
+  assert.equal(copy.credentialSubject.identifier[0].identityHash, "Asha Devi Rao");
+  assert.ok(copy.description.includes(`http://web.test/verify/${id}`), "the file says where to see today's answer");
+
+  const good = await checkCopy(copy, did);
+  assert.equal(good.verified, true, JSON.stringify(good.error?.errors?.map(String) ?? good.error));
+  const edits: Array<(x: any) => void> = [
+    (x) => (x.name = "PhD"),
+    (x) => (x.credentialSubject.achievement.name = "PhD"),
+    (x) => (x.credentialSubject.identifier[0].identityHash = "Someone Else"),
+    (x) => (x.issuer.name = "Another University"),
+    (x) => (x.awardedDate = "1999-01-01T00:00:00Z"),
+    (x) => (x.proof.created = "2020-01-01T00:00:00Z"),
+  ];
+  for (const edit of edits) {
+    const changed = structuredClone(copy);
+    edit(changed);
+    assert.equal((await checkCopy(changed, did)).verified, false, String(edit));
+  }
+  const other = await institution("othersigner");
+  const otherKey = (await call("GET", `/institutions/${other.id}/did.json`)).json;
+  assert.notEqual(otherKey.verificationMethod[0].publicKeyMultibase, did.verificationMethod[0].publicKeyMultibase);
+
+  assert.equal((await fetchCopy((await candidate("stranger")).token)).status, 404, "only the owner, because it carries their name");
+  assert.equal((await call("GET", `/candidate/credentials/${id}/signed`)).status, 401);
+
+  const edit = (data: object) => db.prisma.credential.update({ where: { id }, data });
+  await edit({ credentialTitle: "PhD" });
+  assert.equal((await fetchCopy()).status, 409, "a row edited behind the record's back is never signed");
+  await edit({ credentialTitle: "MSc “Physics” é", holderName: null, holderSalt: null });
+  assert.deepEqual([(await fetchCopy()).status, await offered()], [409, false], "nor is one that names nobody");
+  await edit({ holderName: json.credential.holderName, holderSalt: json.credential.holderSalt });
+  assert.equal((await fetchCopy()).status, 200);
+
+  assert.equal((await call("POST", `/issuer/credentials/${id}/revoke`, {}, { token: uni.token })).status, 200);
+  assert.deepEqual([(await fetchCopy()).status, await offered()], [409, false], "nor a withdrawn one");
+  await db.prisma.issuer.update({ where: { id: uni.id }, data: { status: "rejected" } });
+  assert.equal((await keyFile()).status, 404);
+  assert.equal((await call("GET", "/institutions/nothing/did.json")).status, 404);
 });
 
 test("the web server's lookups count against each visitor, and nobody else can pick an address", async () => {

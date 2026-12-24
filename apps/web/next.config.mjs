@@ -35,6 +35,11 @@ const nextConfig = {
 
     if (backendUrl.startsWith("http")) {
       return [
+        // The address inside every signed copy, so it must never move.
+        {
+          source: "/institutions/:id/did.json",
+          destination: `${backendUrl.replace(/\/+$/, "")}/institutions/:id/did.json`,
+        },
         {
           source: "/api/:path*",
           destination: `${backendUrl.replace(/\/+$/, "")}/:path*`,

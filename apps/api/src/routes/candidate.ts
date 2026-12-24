@@ -5,6 +5,7 @@ import { env } from "../env.js";
 import { profileBody, pushBody } from "../lib/schemas.js";
 import { authenticateToken, requireRole } from "../middleware/auth.js";
 import { log } from "../lib/log.js";
+import { canSign, signedCopy } from "../services/signing.js";
 
 const router = Router();
 
@@ -38,7 +39,7 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
       where: { candidateId: req.user!.id },
       orderBy: { createdAt: "desc" },
       include: {
-        issuer: { select: { name: true } },
+        issuer: { select: { id: true, name: true, status: true } },
         document: { select: { analysisStatus: true } },
         verificationRequests: { orderBy: { requestedAt: "desc" }, take: 1, select: { rejectionReason: true } },
         credentialEvents: { orderBy: { seq: "asc" }, take: 1, select: { contentHash: true, hashVersion: true } },
@@ -55,11 +56,26 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
         documentId: c.documentId,
         analysisStatus: c.document?.analysisStatus ?? null,
         fingerprint: c.credentialEvents[0]?.hashVersion === 2 ? c.credentialEvents[0].contentHash : null,
+        canSign: canSign(c),
         rejectionReason: c.status === "rejected" ? (c.verificationRequests[0]?.rejectionReason ?? null) : null,
       })),
     });
   } catch (error) {
     sendError(res, error, "Failed to fetch your credentials");
+  }
+});
+
+// GET /candidate/credentials/:id/signed: a copy other tools can check. Only the owner, because it carries their name.
+router.get("/credentials/:id/signed", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+  try {
+    const credential = await prisma.credential.findFirst({ where: { id: req.params.id, candidateId: req.user!.id }, include: { issuer: true } });
+    if (!credential) {
+      res.status(404).json({ error: "Credential not found" });
+      return;
+    }
+    res.status(200).json(await signedCopy(credential));
+  } catch (error) {
+    sendError(res, error, "Failed to sign this copy");
   }
 });
 

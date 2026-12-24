@@ -36,6 +36,7 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
       SMTP_URL: ${SMTP_URL:?set SMTP_URL, or "console" to print emails to the log}
+      SIGNING_KEY: ${SIGNING_KEY:-}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-Provenance <no-reply@localhost>}
