@@ -1462,6 +1462,38 @@ test("a graduate can take their data, erase their name and leave, and the record
   assert.equal((await login(other.email)).status, 200);
 });
 
+test("the overview counts only the caller's own institution, and finds the typical wait", async () => {
+  const uni = await institution("overview");
+  const other = await institution("overviewother");
+  const c = await candidate("overviewed");
+  const see = async (token: string) => (await call("GET", "/issuer/overview", undefined, { token })).json;
+  const empty = await see(uni.token);
+  assert.deepEqual([empty.waiting, empty.answers, empty.months.length], [{ count: 0, oldest: null }, { count: 0, medianSeconds: null }, 12]);
+
+  const id = (await issue(uni.token, c.email, "BSc One")).json.credential.id;
+  const old = (await issue(uni.token, c.email, "BSc Old")).json.credential.id;
+  await issue(other.token, c.email, "BSc Elsewhere");
+  await call("POST", `/issuer/credentials/${id}/revoke`, {}, { token: uni.token });
+  const issuerId = (await db.prisma.credential.findUniqueOrThrow({ where: { id } })).issuerId!;
+  const now = new Date();
+  await db.prisma.credentialEvent.updateMany({ where: { credentialId: old }, data: { createdAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 12, 28)) } });
+  const candidateId = (await db.prisma.user.findUniqueOrThrow({ where: { email: c.email } })).id;
+  const hour = 3600_000;
+  const asked = new Date(now.getTime() - 100 * hour);
+  const row = { credentialId: id, candidateId, issuerId, requestedAt: asked };
+  await db.prisma.verificationRequest.createMany({ data: [
+    ...[1, 5, 90].map((h) => ({ ...row, status: h === 5 ? "rejected" as const : "approved" as const, resolvedAt: new Date(asked.getTime() + h * hour) })),
+    { ...row, status: "pending" as const },
+  ] });
+
+  const seen = await see(uni.token);
+  assert.deepEqual(seen.waiting, { count: 1, oldest: asked.toISOString() });
+  assert.deepEqual(seen.answers, { count: 3, medianSeconds: 5 * 3600 });
+  assert.deepEqual(seen.totals, { confirmed: 0, issued: 2, withdrawn: 1, turnedDown: 1 });
+  assert.deepEqual([seen.months[11], seen.months.reduce((n: number, m: { added: number }) => n + m.added, 0)], [{ month: now.toISOString().slice(0, 7), added: 1 }, 1], "last year's degree is only in the total");
+  assert.equal((await call("GET", "/issuer/overview", undefined, { token: c.token })).status, 403);
+});
+
 test("the API description covers every route and its guards", async () => {
   const { listOperations, summaryFor } = await import("../src/openapi.js");
   const operations = listOperations();

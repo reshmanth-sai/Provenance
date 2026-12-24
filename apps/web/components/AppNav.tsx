@@ -3,7 +3,7 @@
 import React, { useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BookOpen, Braces, Ellipsis, FilePlus, GraduationCap, Inbox, KeyRound, Landmark, LayoutDashboard, ScrollText, ShieldCheck, Stamp, UserRound, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, Braces, ChartColumn, Ellipsis, FilePlus, GraduationCap, Inbox, KeyRound, Landmark, LayoutDashboard, ScrollText, ShieldCheck, Stamp, UserRound, Users, type LucideIcon } from "lucide-react";
 import { useAuth, type User } from "../context/AuthContext";
 import s from "./app-nav.module.css";
 
@@ -20,6 +20,7 @@ const LINKS: Record<User["role"], Array<[href: string, label: string, icon: Luci
     ["/issuer/queue", "Requests", Inbox],
     ["/issuer/issue", "Issue", Stamp],
     ["/issuer/credentials", "Degrees", GraduationCap],
+    ["/issuer/overview", "Overview", ChartColumn],
     ["/issuer/chain", "Record", BookOpen],
     ["/issuer/team", "Team", Users],
     ["/security", "Security", KeyRound],

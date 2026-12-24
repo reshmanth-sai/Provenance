@@ -79,6 +79,7 @@ const SUMMARIES: Record<string, string> = {
   "POST /issuer/team/invites": "Invite a colleague (owners)",
   "DELETE /issuer/team/invites/{id}": "Cancel an invitation (owners)",
   "DELETE /issuer/team/members/{id}": "Remove a colleague (owners)",
+  "GET /issuer/overview": "How long requests wait, and what you added to your record in the past 12 months",
   "GET /issuer/verification-requests": "Your institution's review queue",
   "GET /issuer/verification-requests/{id}": "One request with its document's check results",
   "GET /issuer/verification-requests/{id}/document": "The original file",

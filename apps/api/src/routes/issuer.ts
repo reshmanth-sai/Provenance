@@ -98,6 +98,39 @@ router.post("/domain/verify", authenticateToken, requireRole("issuer_staff"), as
 router.use(authenticateToken, requireRole("issuer_staff"), requireApprovedIssuer);
 router.use("/team", teamRoutes);
 
+/** How long people wait, and what the institution has added to its record. Months are in UTC. */
+router.get("/overview", async (req: Request, res: Response): Promise<void> => {
+  const issuerId = req.issuer!.id;
+  const now = new Date();
+  const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
+  try {
+    const [waiting, turnedDown, events, months, [answers]] = await Promise.all([
+      prisma.verificationRequest.aggregate({ where: { issuerId, status: "pending" }, _count: true, _min: { requestedAt: true } }),
+      prisma.verificationRequest.count({ where: { issuerId, status: "rejected" } }),
+      prisma.credentialEvent.groupBy({ by: ["eventType"], where: { issuerId }, _count: true }),
+      prisma.$queryRaw<Array<{ month: string; added: number }>>`
+        SELECT to_char("createdAt", 'YYYY-MM') AS month, count(*)::int AS added FROM "CredentialEvent"
+        WHERE "issuerId" = ${issuerId} AND "createdAt" >= ${from} AND "eventType" IN ('issued', 'verified') GROUP BY 1`,
+      prisma.$queryRaw<Array<{ count: number; medianSeconds: number | null }>>`
+        SELECT count(*)::int AS count, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM "resolvedAt" - "requestedAt"))::float8 AS "medianSeconds"
+        FROM "VerificationRequest" WHERE "issuerId" = ${issuerId} AND "status" <> 'pending' AND "resolvedAt" >= ${from}`,
+    ]);
+    const total = (type: string) => events.find((e) => e.eventType === type)?._count ?? 0;
+    const added = new Map(months.map((m) => [m.month, m.added]));
+    res.status(200).json({
+      waiting: { count: waiting._count, oldest: waiting._min.requestedAt },
+      answers,
+      totals: { confirmed: total("verified"), issued: total("issued"), withdrawn: total("revoked"), turnedDown },
+      months: Array.from({ length: 12 }, (_, i) => {
+        const month = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + i, 1)).toISOString().slice(0, 7);
+        return { month, added: added.get(month) ?? 0 };
+      }),
+    });
+  } catch (error) {
+    sendError(res, error, "Failed to load the overview");
+  }
+});
+
 // GET /issuer/verification-requests/:id/document: the candidate's original file.
 router.get("/verification-requests/:id/document", async (req: Request, res: Response): Promise<void> => {
   try {

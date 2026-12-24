@@ -437,7 +437,7 @@ Estimates assume one developer working with AI help, and are rough.
 - [ ] **Wallet passes** for Apple and Google. Need developer accounts with both.
 - [ ] **Connectors:** Credly, Accredible, and DigiLocker / NAD if India is the target.
 - [x] **Privacy centre:** at `/dashboard/privacy` a graduate downloads their data and files, turns off decision emails, erases their recorded name, sees how many companies keep a note of checking them, and deletes the account. Recorded degrees stay, without a name. `/privacy` says what is kept and what can't be deleted.
-- [ ] **Institution dashboard.**
+- [x] **Institution dashboard:** `/issuer/overview` shows how many requests wait and for how long, the typical time to answer, totals, and degrees added in each of the past 12 months. How often a degree is checked is left out, because nobody's visits to check pages are kept.
 - [ ] **AI form pre-fill.**
 
 ### Phase 5: wallets and native (later, if demand exists)
