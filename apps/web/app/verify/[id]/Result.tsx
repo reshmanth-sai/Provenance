@@ -13,7 +13,7 @@ import example from "./example.json";
 import Problem from "./Problem";
 
 type EventType = "issued" | "verified" | "rejected" | "revoked";
-interface Result {
+export interface Result {
   credential: { type: string; title: string; institution: string | null; institutionId?: string | null; domain: string | null; year: number | null; name: string | null };
   verification: { status: string; issuerVerified: boolean };
   integrity: {
@@ -36,7 +36,7 @@ const EVENTS: Record<EventType, string> = {
   revoked: "Withdrawn by the institution",
 };
 
-function verdict({ credential, verification, integrity }: Result, outcomes: Outcomes | null): { tone: Tone; title: string; text: string } {
+export function verdict({ credential, verification, integrity }: Result, outcomes: Outcomes | null): { tone: Tone; title: string; text: string } {
   const who = credential.institution ?? "The institution";
   if (integrity && !integrity.chainValid) {
     return { tone: "bad", title: "Don’t rely on this record.", text: `Part of ${who}’s record no longer matches what was written at the time. Contact them directly.` };

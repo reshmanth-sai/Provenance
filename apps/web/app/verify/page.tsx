@@ -1,13 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import CheckForm from "../../components/CheckForm";
-import Seal from "../../components/Seal";
 import styles from "../../components/home/home.module.css";
-import check from "./verify.module.css";
+import CheckDesk from "./CheckDesk";
 
 export const metadata: Metadata = {
   title: "Check a degree",
-  description: "Paste the link or ID you were sent and see what the institution’s own record says.",
+  description: "Paste the link you were sent, or drop in the PDF, and see what the institution’s own record says.",
 };
 
 const ANSWERS = [
@@ -20,15 +17,7 @@ const ANSWERS = [
 export default function CheckPage() {
   return (
     <div className={styles.page}>
-      <section className={`${styles.deep} ${check.desk}`}>
-        <Seal hash="4f1d8a63b27ce90518d4730fa6c2be917a05e3489b6cf21d50847ea3c9f61b2e" drawIn className={check.behind} />
-        <div>
-          <h1>Check a degree.</h1>
-          <p>The answer comes from the institution that awarded it, not from the person who sent it to you.</p>
-          <CheckForm />
-          <p className={styles.doors}><Link href="/verify/example">See a finished check</Link><Link href="/institutions">See who can confirm one</Link></p>
-        </div>
-      </section>
+      <CheckDesk />
       <section className={styles.band}>
         <h2>What the answer means.</h2>
         <div className={styles.limits}>

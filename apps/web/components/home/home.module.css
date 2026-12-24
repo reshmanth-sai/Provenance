@@ -141,7 +141,7 @@
 .check .button { background: #0f4456; color: #fff; min-height: 50px; }
 .help { margin-top: 12px; font-size: 16px; color: var(--on-deep-soft); min-height: 1.55em; }
 .doors { display: flex; flex-wrap: wrap; gap: 4px 26px; margin-top: 18px; }
-.doors a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+.doors :is(a, button) { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
 
 @media (max-width: 860px) {
   .hero { grid-template: minmax(350px, 46svh) auto auto / minmax(0, 1fr); padding: 40px 42px 46px; gap: 26px; }

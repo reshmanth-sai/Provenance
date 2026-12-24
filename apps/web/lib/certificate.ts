@@ -153,8 +153,9 @@ export async function certificate(copy: SignedCopy, fingerprint: string | null, 
   const right = 520;
   small("Signed copy attached.", right, 126, 11, INK);
   small(`Provenance signed it for the institution on ${day(copy.proof.created)}.`, right, 110);
-  small("Tools that read Open Badges 3.0 can check it.", right, 98);
-  small("This page is not the original certificate.", right, 82);
+  small("Drop this file on the site’s check page to see if it’s genuine.", right, 98);
+  small("Tools that read Open Badges 3.0 can check it too.", right, 86);
+  small("This page is not the original certificate.", right, 70);
 
   const link = pdf.context.obj({
     Type: "Annot", Subtype: "Link", Rect: [left, bottom, textAt + 310, bottom + side], Border: [0, 0, 0],

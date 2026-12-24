@@ -26,6 +26,10 @@ const file = (line) => async (page) => {
   await page.locator("main ul strong, #dateOrder").first().waitFor();
 };
 
+const aFile = async (page) => {
+  await page.setInputFiles("input[type=file]", new URL("../../../test-fixtures/clean-degree.pdf", import.meta.url).pathname);
+  await page.getByRole("button", { name: "Check another file" }).waitFor();
+};
 const newKey = async (page) => {
   await page.fill("#keyName", "Hiring system");
   await page.getByRole("button", { name: "Create key" }).click();
@@ -37,7 +41,7 @@ const VISITS = {
   public: [
     ["/", "h1"], ["/login", "h1"], ["/register", "h1"], ["/register/institution", "h1"], ["/register/employer", "h1"], ["/employers", "pre"], ["/forgot-password", "h1"],
     ["/verify-email", "h1"], [`/reset-password${TOKEN}`, "h1"], [`/accept-invite${TOKEN}`, "h1"],
-    ["/verify", "h1"], ["/verify/example", "dl"], ["/verify/cred-clara-stanford-ms", "dl"], ["/verify/cred-alex-aws-revoked", "dl"],
+    ["/verify", "h1"], ["/verify", "h1", aFile], ["/verify/example", "dl"], ["/verify/cred-clara-stanford-ms", "dl"], ["/verify/cred-alex-aws-revoked", "dl"],
     ["/verify/no-such-record", "h1"], ["/u/clara_o", "li"], ["/u/no-such-person", "h1"],
     ["/how-it-works", "main li"], ["/institutions", "main li"], ["/institutions?q=no-such-place", "h1"], ["/institutions/westmere-university", "dl"], ["/institutions/nobody", "h1"], ["/no-such-page", "h1"],
   ],

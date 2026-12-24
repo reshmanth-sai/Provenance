@@ -17,7 +17,7 @@ type Bytes = Uint8Array<ArrayBuffer>;
 export const utf8 = (text: string): Bytes => new TextEncoder().encode(text) as Bytes;
 const hex = (bytes: Bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const unhex = (text: string): Bytes => Uint8Array.from(text.match(/../g) ?? [], (b) => parseInt(b, 16));
-const sha256 = async (...parts: Bytes[]): Promise<Bytes> => new Uint8Array(await crypto.subtle.digest("SHA-256", await new Blob(parts).arrayBuffer()));
+export const sha256 = async (...parts: Bytes[]): Promise<Bytes> => new Uint8Array(await crypto.subtle.digest("SHA-256", await new Blob(parts).arrayBuffer()));
 
 const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 /** The form keys and signatures are published in: base58 after a "z". */
@@ -52,14 +52,31 @@ export async function climb(fingerprint: string, index: number, size: number, pa
 
 export const line = (statement: string, name: string) => statement.split("\n").find((l) => l.startsWith(`${name} `))?.slice(name.length + 1) ?? "";
 
-async function verifySignature(statement: string, signature: string, publicKey: string): Promise<Outcome> {
+export async function verifySignature(signed: Bytes, signature: string, publicKey: string): Promise<Outcome> {
   let key: CryptoKey;
   try {
     key = await crypto.subtle.importKey("raw", unbase58(publicKey, 34).slice(2), "Ed25519", false, ["verify"]);
   } catch {
     return "unknown"; // an older browser without this kind of signature
   }
-  return (await crypto.subtle.verify("Ed25519", key, unbase58(signature, 64), utf8(statement))) ? "ok" : "bad";
+  return (await crypto.subtle.verify("Ed25519", key, unbase58(signature, 64), signed)) ? "ok" : "bad";
+}
+
+/** An institution's public key, from its key file. "none" if it has no such key, "closed" if the institution isn’t approved now, null if the file could not be read. */
+export async function publicKeyOf(issuerId: string, keyId: string): Promise<string | null> {
+  try {
+    // A saved copy may be from before the key was replaced, so ask again before calling it a mismatch.
+    for (const cache of ["default", "reload"] as const) {
+      const res = await fetch(`/institutions/${encodeURIComponent(issuerId)}/did.json`, { cache });
+      if (res.status === 404) return "closed";
+      if (!res.ok) return null;
+      const key = (await res.json()).verificationMethod.find((m: { id: string }) => m.id === keyId)?.publicKeyMultibase;
+      if (key) return key;
+    }
+    return "none";
+  } catch {
+    return null;
+  }
 }
 
 /** `id` is the credential in the page's address. `exampleKey` is only for the made-up example, which has no public key file. */
@@ -91,21 +108,8 @@ export async function checkProof(id: string, { credential, verification, integri
 
   const keyId = line(statement, "key");
   if (!keyId.split("#")[0].endsWith(`:institutions:${first.issuerId}`)) return { ...outcomes, signed: "bad" };
-  let publicKey = exampleKey;
-  if (!publicKey) {
-    try {
-      // A saved copy may be from before the key was replaced, so ask again before calling it a mismatch.
-      for (const cache of ["default", "reload"] as const) {
-        const res = await fetch(`/institutions/${encodeURIComponent(first.issuerId)}/did.json`, { cache });
-        if (!res.ok) return outcomes;
-        publicKey ??= (await res.json()).verificationMethod.find((m: { id: string }) => m.id === keyId)?.publicKeyMultibase;
-        if (publicKey) break;
-      }
-    } catch {
-      return outcomes;
-    }
-    if (!publicKey) return { ...outcomes, signed: "bad" };
-  }
-  outcomes.signed = await verifySignature(statement, signature, publicKey);
+  const publicKey = exampleKey ?? (await publicKeyOf(first.issuerId, keyId));
+  if (!publicKey || publicKey === "closed") return outcomes;
+  outcomes.signed = publicKey === "none" ? "bad" : await verifySignature(utf8(statement), signature, publicKey);
   return outcomes;
 }
