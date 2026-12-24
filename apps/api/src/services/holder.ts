@@ -1,7 +1,26 @@
 import crypto from "crypto";
 import type { Credential } from "@provenance/db";
 import { sha256 } from "./hash-chain.js";
-import { nameTokens } from "./issuer-connectors/executor.js";
+
+/** A name as plain lowercase words, without Latin accents. Letters of every script count. */
+const nameTokens = (name: string): string[] =>
+  name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean);
+
+/** True if the names are the same, or one contains every word of the other (ignoring initials). */
+export function compareNames(parsedName: string, candidateName: string): boolean {
+  const [parsed, candidate] = [nameTokens(parsedName), nameTokens(candidateName)];
+  if (parsed.length === 0 || candidate.length === 0) return false;
+  if (parsed.join(" ") === candidate.join(" ")) return true;
+
+  const [a, b] = [parsed, candidate].map((words) => words.filter((w) => w.length >= 2));
+  if (a.length === 0 || b.length === 0) return false;
+  return a.every((w) => candidate.includes(w)) || b.every((w) => parsed.includes(w));
+}
 
 const hashName = (name: string, salt: string) => sha256(`${salt}\n${name}`);
 

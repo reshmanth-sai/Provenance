@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isShortFormOf } from "./holder.js";
-import { compareNames } from "./issuer-connectors/executor.js";
+import { compareNames, isShortFormOf } from "./holder.js";
 
 test("a page may shorten the recorded name but not add to it", () => {
   for (const [shown, recorded] of [["Alex Rivera", "Alex James Rivera"], ["Alex J. Rivera", "Alex James Rivera"], ["José Núñez", "JOSE NUNEZ"], ["李明", "李明"]]) {
