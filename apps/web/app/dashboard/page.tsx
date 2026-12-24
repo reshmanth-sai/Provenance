@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useAuth } from "../../context/AuthContext";
 import NotifyDevice from "../../components/NotifyDevice";
 import ShareLink from "../../components/ShareLink";
+import type { SignedCopy } from "../../lib/certificate";
 import { send } from "../../lib/passkey";
 import { CredentialStatus, Empty, Mark, Notice, Page, Waiting, issued, s, useLoad } from "../../components/register";
 
@@ -19,6 +20,19 @@ interface Credential {
   fingerprint: string | null;
   canSign: boolean;
   rejectionReason: string | null;
+}
+
+/** Loaded only when asked for: the PDF tools and fonts are larger than the rest of this page. */
+async function makePdf(copy: SignedCopy, fingerprint: string | null) {
+  const font = async (name: string) => {
+    const res = await fetch(`/fonts/${name}.ttf`);
+    if (!res.ok) throw new Error();
+    return res.arrayBuffer();
+  };
+  const parts = await Promise.all([import("../../lib/certificate"), font("caslon"), font("sans"), font("wide")])
+    .catch(() => { throw new Error("The PDF couldn’t be made just now. Check your connection and try again."); });
+  const [{ certificate }, caslon, sans, wide] = parts;
+  return (await certificate(copy, fingerprint, { caslon, sans, wide })) as Uint8Array<ArrayBuffer>;
 }
 
 export default function CandidateDashboard() {
@@ -54,17 +68,18 @@ export default function CandidateDashboard() {
     }
   };
 
-  const download = async (c: Credential) => {
-    setSaving(c.id);
+  const download = async (c: Credential, kind: "pdf" | "json") => {
+    setSaving(c.id + kind);
     setMessage(null);
     try {
       const copy = await send(apiFetch, "GET", `/candidate/credentials/${c.id}/signed`);
+      const file = kind === "pdf" ? await makePdf(copy, c.fingerprint) : JSON.stringify(copy, null, 2);
       const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([JSON.stringify(copy, null, 2)], { type: "application/json" }));
-      link.download = `${c.title} (signed copy).json`;
+      link.href = URL.createObjectURL(new Blob([file], { type: kind === "pdf" ? "application/pdf" : "application/json" }));
+      link.download = kind === "pdf" ? `${c.title}.pdf` : `${c.title} (signed copy).json`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-      setMessage({ text: `Your signed copy of ${c.title} is downloading. It includes your name, and tools that read Open Badges 3.0 can check it. Send the check page link with it, for people without such a tool.` });
+      setMessage({ text: kind === "pdf" ? `Your PDF of ${c.title} is downloading. It includes your name. Its code opens the check page, and the signed copy is attached inside.` : `Your signed copy of ${c.title} is downloading. It includes your name, and tools that read Open Badges 3.0 can check it. Send the check page link with it, for people without such a tool.` });
     } catch (e) {
       setMessage({ text: (e as Error).message, bad: true });
     } finally {
@@ -110,9 +125,13 @@ export default function CandidateDashboard() {
                 {c.rejectionReason && <p className={s.why}>{c.institution} said: {c.rejectionReason}</p>}
                 {c.status === "unverified" && <p>Only {c.institution ?? "the institution"} can confirm this. So far nobody has.</p>}
                 {c.canSign && (
-                  <button type="button" onClick={() => download(c)} disabled={saving !== null} className={s.link}>
-                    {saving === c.id ? "Signing…" : "Download signed copy"}<span className="sr-only">: {c.title}</span>
-                  </button>
+                  <div className={s.links}>
+                    {([["pdf", "Download PDF"], ["json", "Download signed copy"]] as const).map(([kind, label]) => (
+                      <button key={kind} type="button" onClick={() => download(c, kind)} disabled={saving !== null} className={s.link}>
+                        {saving === c.id + kind ? "Signing…" : label}<span className="sr-only">: {c.title}</span>
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
               <CredentialStatus status={c.status} />
