@@ -5,31 +5,28 @@ import { notFound } from "next/navigation";
 import Seal from "../../../components/Seal";
 import { API_BASE } from "../../../lib/config";
 import styles from "../../../components/home/home.module.css";
+import { checkProof, type Outcomes, type Proof } from "../../../lib/proof";
 import check from "../verify.module.css";
+import Checks from "./Checks";
+import example from "./example.json";
 import Problem from "./Problem";
 
 type EventType = "issued" | "verified" | "rejected" | "revoked";
 interface Result {
-  credential: { type: string; title: string; institution: string | null; year: number | null; name: string | null };
+  credential: { type: string; title: string; institution: string | null; domain: string | null; year: number | null; name: string | null };
   verification: { status: string; issuerVerified: boolean };
   integrity: {
     chainValid: boolean;
     fingerprint: string | null;
     events: Array<{ eventType: EventType; position: number; result: string }>;
-    checkpoint?: { madeAt: string; stampedBy: string | null; address: string } | null;
+    entriesInRecord: number;
+    proof: Proof | null;
+    nameSalt: string | null;
   } | null;
 }
 type Tone = "good" | "bad" | "plain";
 
-const EXAMPLE: Result = {
-  credential: { type: "degree", title: "Bachelor of Science", institution: "Westmere University", year: 2024, name: "Maya Lindqvist" },
-  verification: { status: "verified", issuerVerified: true },
-  integrity: {
-    chainValid: true,
-    fingerprint: "9c41e7d05ab3682ff0147b9de25c83a61e7f40d8b2956ca3074de18f5b6a29c7",
-    events: [{ eventType: "issued", position: 128, result: "valid" }],
-  },
-};
+const { key: EXAMPLE_KEY, ...EXAMPLE } = example as unknown as Result & { key: string };
 
 const EVENTS: Record<EventType, string> = {
   issued: "Issued by the institution",
@@ -38,10 +35,13 @@ const EVENTS: Record<EventType, string> = {
   revoked: "Withdrawn by the institution",
 };
 
-function verdict({ credential, verification, integrity }: Result): { tone: Tone; title: string; text: string } {
+function verdict({ credential, verification, integrity }: Result, outcomes: Outcomes | null): { tone: Tone; title: string; text: string } {
   const who = credential.institution ?? "The institution";
   if (integrity && !integrity.chainValid) {
     return { tone: "bad", title: "Don’t rely on this record.", text: `Part of ${who}’s record no longer matches what was written at the time. Contact them directly.` };
+  }
+  if (outcomes && Object.values(outcomes).includes("bad")) {
+    return { tone: "bad", title: "Don’t rely on this page.", text: `Your browser redid our checks, and one of them doesn’t match. Contact ${who} directly.` };
   }
   switch (verification.status) {
     case "verified":
@@ -61,12 +61,12 @@ function verdict({ credential, verification, integrity }: Result): { tone: Tone;
 
 /** `found` comes with the page. Without it, this server could not reach the record, so the browser asks. */
 export default function CheckResult({ id, found }: { id: string; found: Result | null }) {
-  const example = id === "example";
-  const [data, setData] = useState<Result | null>(example ? EXAMPLE : found);
+  const isExample = id === "example";
+  const [data, setData] = useState<Result | null>(isExample ? EXAMPLE : found);
   const [problem, setProblem] = useState<"missing" | "failed" | null>(null);
 
   useEffect(() => {
-    if (example || found) return;
+    if (isExample || found) return;
     const stop = new AbortController();
     fetch(`${API_BASE}/verify/${encodeURIComponent(id)}`, { signal: stop.signal })
       .then(async (res) => {
@@ -76,7 +76,17 @@ export default function CheckResult({ id, found }: { id: string; found: Result |
       })
       .catch(() => { if (!stop.signal.aborted) setProblem("failed"); });
     return () => stop.abort();
-  }, [id, example, found]);
+  }, [id, isExample, found]);
+
+  const [outcomes, setOutcomes] = useState<Outcomes | null>(null);
+  useEffect(() => {
+    if (!data) return;
+    let current = true;
+    checkProof(isExample ? "example" : id, data, isExample ? EXAMPLE_KEY : undefined)
+      .catch((): Outcomes => ({ details: "unknown", included: "unknown", signed: "unknown" }))
+      .then((o) => { if (current) setOutcomes(o); });
+    return () => { current = false; };
+  }, [id, isExample, data]);
 
   if (problem === "missing") notFound();
   if (problem) {
@@ -87,7 +97,7 @@ export default function CheckResult({ id, found }: { id: string; found: Result |
   }
 
   const { credential, integrity } = data;
-  const { tone, title, text } = verdict(data);
+  const { tone, title, text } = verdict(data, outcomes);
   const facts = [
     ...(credential.name ? [["Name", credential.name]] : []),
     ["Credential", credential.title],
@@ -98,7 +108,7 @@ export default function CheckResult({ id, found }: { id: string; found: Result |
 
   return (
     <div className={styles.page}>
-      {example && <p className={check.example}>This is an example. Westmere University is made up.</p>}
+      {isExample && <p className={check.example}>This is an example. Westmere University is made up, but your browser runs the real checks on it.</p>}
       <section className={check.result}>
         <div className={check.verdict} data-tone={tone}>
           <h1>{title}</h1>
@@ -120,6 +130,10 @@ export default function CheckResult({ id, found }: { id: string; found: Result |
         )}
       </section>
 
+      {integrity?.proof && (
+        <Checks who={credential.institution ?? "The institution"} domain={credential.domain} named={credential.name !== null} entries={integrity.entriesInRecord} proof={integrity.proof} outcomes={outcomes} />
+      )}
+
       <section className={check.more}>
         {integrity && (
           <div>
@@ -136,15 +150,9 @@ export default function CheckResult({ id, found }: { id: string; found: Result |
                 </li>
               ))}
             </ol>
-            {integrity.checkpoint && (
-              <p className={check.checkpoint}>
-                Covered by a <a href={integrity.checkpoint.address}>signed public checkpoint</a> made on {new Date(integrity.checkpoint.madeAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}
-                {integrity.checkpoint.stampedBy && `, with the time confirmed by ${integrity.checkpoint.stampedBy}`}. Rewriting these entries would contradict it.
-              </p>
-            )}
           </div>
         )}
-        {!example && (
+        {!isExample && (
           <div>
             <h2>Keep this check</h2>
             <div className={check.qr}>

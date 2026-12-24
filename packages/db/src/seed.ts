@@ -28,13 +28,20 @@ function sha256Buffer(data: Buffer): string {
   return crypto.createHash("sha256").update(data).digest("hex");
 }
 
-// Must match computeEntryHash (hashVersion 2) in apps/api/src/services/hash-chain.ts.
+// Must match computeEntryHash (hashVersion 3) in apps/api/src/services/hash-chain.ts.
 function computeContentHash(
   meta: { seq: number; prevHash: string | null; issuerId: string; credentialId: string; eventType: string; createdBy: string },
   canonicalData: any
 ): string {
-  const header = deterministicSerialize({ v: 2, ...meta });
-  return sha256(`provenance-chain\n${header}\n${deterministicSerialize(canonicalData)}`);
+  const { createdBy, ...position } = meta;
+  const shown = deterministicSerialize({
+    ...position,
+    title: canonicalData.credentialTitle ?? null,
+    type: canonicalData.credentialType ?? null,
+    year: canonicalData.issueDate ? Number(canonicalData.issueDate.slice(0, 4)) : null,
+    holderHash: canonicalData.holderHash ?? null,
+  });
+  return sha256(`provenance entry v3\n${shown}\n${sha256(deterministicSerialize({ createdBy, data: canonicalData }))}`);
 }
 
 /** The name an institution recorded. Must match recordName in apps/api/src/services/holder.ts; the fixed salt is only for sample data. */
@@ -557,6 +564,7 @@ async function main() {
     holderHash: alexHolder.holderHash,
     credentialType: "certificate",
     credentialTitle: "AWS Certified Solutions Architect",
+    issueDate: credRevoked.issueDate!.toISOString(),
     issuedAt: "2026-01-20T10:00:00Z",
     issuedBy: acmeStaffUser.id,
   };
@@ -572,7 +580,7 @@ async function main() {
       canonicalData: acmeData1,
       contentHash: acmeHash1,
       seq: 1,
-      hashVersion: 2,
+      hashVersion: 3,
       prevHash: null,
       createdAt: new Date("2026-01-20T10:00:00Z"),
       createdBy: acmeStaffUser.id,
@@ -587,6 +595,7 @@ async function main() {
     holderHash: alexHolder.holderHash,
     credentialType: "degree",
     credentialTitle: "B.S. in Computer Science",
+    issueDate: credVerified.issueDate!.toISOString(),
     verifiedAt: "2026-02-12T14:00:00Z",
     verifiedBy: acmeStaffUser.id,
   };
@@ -602,7 +611,7 @@ async function main() {
       canonicalData: acmeData2,
       contentHash: acmeHash2,
       seq: 2,
-      hashVersion: 2,
+      hashVersion: 3,
       prevHash: acmeHash1,
       createdAt: new Date("2026-02-12T14:00:00Z"),
       createdBy: acmeStaffUser.id,
@@ -630,7 +639,7 @@ async function main() {
       canonicalData: acmeData3,
       contentHash: acmeHash3,
       seq: 3,
-      hashVersion: 2,
+      hashVersion: 3,
       prevHash: acmeHash2,
       createdAt: new Date("2026-02-25T16:00:00Z"),
       createdBy: acmeStaffUser.id,
@@ -647,6 +656,7 @@ async function main() {
     holderHash: claraHolder.holderHash,
     credentialType: "degree",
     credentialTitle: "Master of Science in Applied Physics",
+    issueDate: credStanford.issueDate!.toISOString(),
     issuedAt: "2026-02-05T09:30:00Z",
     issuedBy: stanfordStaffUser.id,
   };
@@ -662,7 +672,7 @@ async function main() {
       canonicalData: stanfordData1,
       contentHash: stanfordHash1,
       seq: 1,
-      hashVersion: 2,
+      hashVersion: 3,
       prevHash: null,
       createdAt: new Date("2026-02-05T09:30:00Z"),
       createdBy: stanfordStaffUser.id,

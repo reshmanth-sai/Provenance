@@ -34,8 +34,8 @@ export type ChainEventType = "issued" | "verified" | "rejected" | "revoked";
 /** The client passed to an interactive prisma.$transaction callback. */
 export type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
-export const CURRENT_HASH_VERSION = 2;
-const KNOWN_HASH_VERSIONS = new Set([1, 2]);
+export const CURRENT_HASH_VERSION = 3;
+const KNOWN_HASH_VERSIONS = new Set([1, 2, 3]);
 
 export interface HashableEntry {
   hashVersion: number;
@@ -49,13 +49,36 @@ export interface HashableEntry {
 }
 
 /**
+ * The text a v3 entry's hash is made from. The check page publishes it, so a browser can redo the hash itself.
+ * Line 2 holds only what that page may show. Line 3 seals the rest (account ids, notes, certificate number); the random
+ * ids in there keep anyone from guessing it.
+ */
+export function entryText(entry: HashableEntry): string {
+  const data = entry.canonicalData as Record<string, unknown>;
+  const shown = deterministicSerialize({
+    seq: entry.seq,
+    prevHash: entry.prevHash,
+    issuerId: entry.issuerId,
+    credentialId: entry.credentialId,
+    eventType: entry.eventType,
+    title: data.credentialTitle ?? null,
+    type: data.credentialType ?? null,
+    year: typeof data.issueDate === "string" ? Number(data.issueDate.slice(0, 4)) : null,
+    holderHash: data.holderHash ?? null,
+  });
+  return `provenance entry v3\n${shown}\n${sha256(deterministicSerialize({ createdBy: entry.createdBy, data }))}`;
+}
+
+/**
  * Hash of one chain entry.
  * v1 (legacy rows): SHA-256 of the canonical data only, so it did not commit to its position.
  * v2: covers every column a verifier relies on (position, previous hash, issuer, credential,
  *     event type, author) plus the canonical data, so editing any of them, or any earlier
  *     entry, breaks the chain.
+ * v3: covers the same, in two parts, so one entry can be proved without showing its private details.
  */
 export function computeEntryHash(entry: HashableEntry): string {
+  if (entry.hashVersion === 3) return sha256(entryText(entry));
   const data = deterministicSerialize(entry.canonicalData);
   if (entry.hashVersion === 1) return sha256(data);
   if (entry.hashVersion !== 2) throw new Error(`Unknown hashVersion ${entry.hashVersion}`);
@@ -139,17 +162,16 @@ export function verifyEvents(
   const results: VerifyChainResult["events"] = [];
   let firstBreak: string | null = null;
   let expectedPrevHash: string | null = null;
-  let seenV2 = false;
+  let version = 1;
 
   events.forEach((event, index) => {
     if (firstBreak) {
       results.push({ id: event.id, eventType: event.eventType, result: "depends_on_invalid" });
       return;
     }
-    // Legacy v1 entries may only appear before the first v2 entry: relabelling later
-    // entries as v1 (a "downgrade") would strip their position binding.
-    const versionOk = KNOWN_HASH_VERSIONS.has(event.hashVersion) && !(seenV2 && event.hashVersion === 1);
-    if (event.hashVersion === 2) seenV2 = true;
+    // Versions only go up: relabelling a later entry as v1 (a "downgrade") would strip its position binding.
+    const versionOk = KNOWN_HASH_VERSIONS.has(event.hashVersion) && event.hashVersion >= version;
+    version = event.hashVersion;
     const ok =
       versionOk &&
       event.seq === index + 1 &&

@@ -22,14 +22,23 @@
 .seal canvas { width: 100%; }
 .seal figcaption { margin-top: 16px; text-align: center; font-size: 16px; color: var(--soft); text-wrap: balance; }
 
+.how { box-sizing: content-box; max-width: 1280px; margin: auto; padding: 20px max(5vw, 20px) 70px; }
+.how h2, .more h2 { font-size: 32px !important; letter-spacing: -0.012em !important; margin-bottom: 20px; }
+.how ol { list-style: none; padding: 0; border-top: 1px solid var(--ink); }
+.how li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 32px; padding: 16px 0; border-bottom: 1px solid var(--rule); }
+.how li div { flex: 1 1 340px; }
+.how b { font-weight: 500; }
+.how li p, .how details p { color: var(--soft); }
+.how summary { display: inline-flex; align-items: center; min-height: 44px; margin-top: 10px; cursor: pointer; text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+.how h3 { margin-top: 22px; font-size: 17px; font-weight: 500; }
+.how pre { margin-top: 10px; padding: 16px; background: var(--tint); font: 14px/1.6 var(--font-mono), monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.how a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+
 .more { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 48px clamp(32px, 7vw, 120px); box-sizing: content-box; max-width: 1280px; margin: auto; padding: 20px max(5vw, 20px) 110px; }
-.more h2 { font-size: 32px !important; letter-spacing: -0.012em !important; margin-bottom: 20px; }
 .more ol { list-style: none; padding: 0; border-top: 1px solid var(--ink); }
 .more li { padding: 16px 0; border-bottom: 1px solid var(--rule); }
 .more li b { display: block; font-weight: 500; }
 .more li span, .qr p { color: var(--soft); }
-.checkpoint { margin-top: 16px; color: var(--soft); }
-.checkpoint a { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .qr { display: flex; gap: 24px; align-items: center; }
 .qr img { background: #fff; border-radius: 3px; flex: none; }
 @media (max-width: 860px) {

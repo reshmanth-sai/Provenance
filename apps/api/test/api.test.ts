@@ -547,7 +547,7 @@ test("a record is held to its public checkpoints, even if every hash is rebuilt"
   const first = (await issue(uni.token, grad.email, "MSc")).json.credential.id;
   const list = async () => (await call("GET", `/institutions/${uni.id}/checkpoints.json`)).json.checkpoints;
   const page = async () => (await call("GET", `/verify/${first}`)).json.integrity;
-  assert.equal((await page()).checkpoint, null);
+  assert.equal((await page()).proof.checkpoint, null);
 
   clock = "down";
   await makeCheckpoints();
@@ -558,7 +558,7 @@ test("a record is held to its public checkpoints, even if every hash is rebuilt"
   assert.deepEqual([point.timestamp.from, point.timestamp.at], ["localhost", "2027-01-02T03:04:05.000Z"]);
   assert.ok(stamped.some((q) => q.includes(sha256(point.statement))), "the service is sent the fingerprint of the published text");
   assert.ok(stamped.every((q) => q.length < 80), "and nothing else");
-  assert.deepEqual([(await page()).checkpoint.stampedBy, (await page()).chainValid], ["localhost", true]);
+  assert.deepEqual([(await page()).proof.checkpoint.stampedBy, (await page()).chainValid], ["localhost", true]);
 
   // Anyone can check the signature with the institution's public key and nothing of ours.
   const { publicKeyMultibase } = (await call("GET", `/institutions/${uni.id}/did.json`)).json.verificationMethod[0];
@@ -586,7 +586,7 @@ test("a record is held to its public checkpoints, even if every hash is rebuilt"
   await forge(forged.canonicalData, computeEntryHash(forged));
   await db.prisma.credential.update({ where: { id: second }, data: { credentialTitle: "MD" } });
   const seen = (await call("GET", `/verify/${second}`)).json.integrity;
-  assert.deepEqual([seen.chainValid, seen.events[0].result, seen.checkpoint], [false, "rewritten", null]);
+  assert.deepEqual([seen.chainValid, seen.events[0].result, seen.proof], [false, "rewritten", null]);
   assert.equal((await call("GET", `/candidate/credentials/${second}/signed`, undefined, { token: grad.token })).status, 409, "nor is it signed");
   const audit = (await call("GET", "/issuer/chain-audit", undefined, { token: uni.token })).json;
   assert.deepEqual([audit.chainValid, audit.events.map((e: any) => e.result)], [false, ["valid", "rewritten"]]);
@@ -605,6 +605,66 @@ test("a record is held to its public checkpoints, even if every hash is rebuilt"
   await forge(event.canonicalData as object, event.contentHash);
   await db.prisma.checkpoint.update({ where: at, data: { headHash: row.headHash, statement: row.statement } });
   assert.equal((await page()).chainValid, true);
+});
+
+test("a visitor's browser can redo the checks, and sees any change", async () => {
+  const { makeCheckpoints } = await import("../src/services/checkpoints.js");
+  const { checkProof } = await import("../../web/lib/proof.js");
+  const uni = await institution("redone");
+  const grad = await candidate("redone");
+  await call("PUT", "/candidate/profile", { name: "Asha Rao", publicUsername: grad.username, showName: true }, { token: grad.token });
+  const ids: string[] = [];
+  for (let i = 0; i < 6; i++) ids.push((await issue(uni.token, grad.email, `Degree ${i}`, "Asha Devi Rao")).json.credential.id);
+  const page = async (id: string) => (await call("GET", `/verify/${id}`)).json;
+  const did = (await call("GET", `/institutions/${uni.id}/did.json`)).json;
+  const realFetch = globalThis.fetch;
+  /** What the browser does, with the web app's address for the key. */
+  const redo = async (id: string, data: any, key: unknown = did) => {
+    globalThis.fetch = (async (url: string) => {
+      assert.equal(url, `/institutions/${uni.id}/did.json`);
+      return key ? Response.json(key) : new Response("", { status: 503 });
+    }) as typeof fetch;
+    try {
+      return Object.values(await checkProof(id, data)).join(" ");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  };
+
+  assert.equal(await redo(ids[0], await page(ids[0])), "ok unknown unknown", "no checkpoint yet");
+  await makeCheckpoints();
+  assert.equal((await call("POST", `/issuer/credentials/${ids[1]}/revoke`, { reason: "Private note" }, { token: uni.token })).status, 200);
+  await makeCheckpoints();
+  for (const id of ids) assert.equal(await redo(id, await page(id)), "ok ok ok");
+  const withdrawn = await page(ids[1]);
+  assert.equal(withdrawn.integrity.proof.entries.length, 2);
+  const sent = JSON.stringify(withdrawn);
+  const { userId, user } = await db.prisma.issuerUser.findFirstOrThrow({ where: { issuerId: uni.id }, include: { user: true } });
+  for (const secret of ["Private note", userId, user.email, grad.email]) assert.ok(!sent.includes(secret), "nothing private is published");
+
+  const good = await page(ids[3]);
+  assert.equal(await redo(ids[3], good, null), "ok ok unknown", "no key is not a mismatch");
+  const changes: Array<[string, (d: any) => void]> = [
+    ["bad ok ok", (d) => (d.credential.title = "PhD")],
+    ["bad ok ok", (d) => (d.credential.year = 1999)],
+    ["bad ok ok", (d) => (d.credential.name = "Someone Else")],
+    ["bad ok ok", (d) => (d.verification.status = "revoked")],
+    ["bad ok ok", (d) => (d.integrity.fingerprint = "0".repeat(64))],
+    ["bad bad ok", (d) => (d.integrity.proof.entries[0].text = d.integrity.proof.entries[0].text.replace("Degree 3", "Degree 9"))],
+    ["ok bad ok", (d) => d.integrity.proof.entries[0].path.reverse()],
+    ["ok bad ok", (d) => d.integrity.proof.entries[0].path.pop()],
+    ["ok bad bad", (d) => (d.integrity.proof.checkpoint.statement = d.integrity.proof.checkpoint.statement.replace(/root .*/, `root ${"0".repeat(64)}`))],
+    ["ok ok bad", (d) => (d.integrity.proof.checkpoint.statement = d.integrity.proof.checkpoint.statement.replace("made 20", "made 19"))],
+  ];
+  for (const [expected, change] of changes) {
+    const data = structuredClone(good);
+    change(data);
+    assert.equal(await redo(ids[3], data), expected, String(change));
+  }
+  assert.equal((await redo(ids[2], good)).split(" ")[0], "bad", "a proof for another degree");
+  await call("PUT", "/candidate/profile", { name: "Asha Rao", publicUsername: grad.username, showName: false }, { token: grad.token });
+  const hidden = await page(ids[3]);
+  assert.deepEqual([hidden.credential.name, hidden.integrity.nameSalt, await redo(ids[3], hidden)], [null, null, "ok ok ok"]);
 });
 
 test("the web server's lookups count against each visitor, and nobody else can pick an address", async () => {

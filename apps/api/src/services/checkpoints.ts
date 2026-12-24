@@ -2,7 +2,8 @@ import crypto from "crypto";
 import { prisma } from "@provenance/db";
 import { env } from "../env.js";
 import { log } from "../lib/log.js";
-import { againstCheckpoints, verifyEvents } from "./hash-chain.js";
+import { againstCheckpoints, entryText, verifyEvents, type HashableEntry } from "./hash-chain.js";
+import { treePath, treeRoot } from "./merkle.js";
 import { keyFor, multibase, publicFile } from "./issuer-keys.js";
 import { recordSecurityEvent } from "./security-logger.js";
 import { readReply, timestampQuery } from "./timestamp.js";
@@ -59,8 +60,8 @@ async function checkpoint(issuerId: string): Promise<void> {
     return;
   }
   const last = entries[entries.length - 1];
-  // Version 1 hashes cover only the credential's own data, so publishing one would let people test guesses.
-  if (!last || last.hashVersion !== 2) return;
+  // Version 1 hashes cover only the credential's own data, so a proof next to one would let people test guesses. They only come first.
+  if (!last || entries[0].hashVersion === 1) return;
 
   const { seq, contentHash: headHash } = last;
   const where = { issuerId_seq: { issuerId, seq } };
@@ -68,7 +69,7 @@ async function checkpoint(issuerId: string): Promise<void> {
   if (!row) {
     const { keyId, privateKey } = keyFor(issuerId);
     const createdAt = new Date();
-    const statement = `provenance checkpoint v1\nkey ${keyId}\nmade ${createdAt.toISOString()}\n${summary(seq, headHash)}`;
+    const statement = `provenance checkpoint v1\nkey ${keyId}\nmade ${createdAt.toISOString()}\n${summary(seq, headHash)}root ${treeRoot(entries.map((e) => e.contentHash))}\n`;
     const signature = multibase(crypto.sign(null, Buffer.from(statement), privateKey));
     // Another copy of this server may have made it a moment ago; then that one stands.
     await prisma.checkpoint.createMany({ data: [{ issuerId, seq, headHash, statement, signature, createdAt }], skipDuplicates: true });
@@ -91,10 +92,27 @@ export function startCheckpoints(): void {
   setInterval(run, HOUR).unref();
 }
 
-/** The first checkpoint that covers entry `seq`, for the check page. */
-export async function coveringCheckpoint(issuerId: string, seq: number) {
-  const found = await prisma.checkpoint.findFirst({ where: { issuerId, seq: { gte: seq } }, orderBy: { seq: "asc" } });
-  return found && { madeAt: found.createdAt, stampedBy: found.stampedBy, address: `${publicFile(issuerId, "checkpoints.json")}?before=${found.seq + 1}` };
+/**
+ * What a browser needs to redo the checks for some entries: the text behind each hash, and the way from each hash to the
+ * first signed checkpoint that covers them all. `entries` is the institution's whole record, already checked.
+ */
+export async function proofFor(issuerId: string, own: number[], entries: Array<HashableEntry & { contentHash: string }>) {
+  const found = await prisma.checkpoint.findFirst({ where: { issuerId, seq: { gte: Math.max(...own) } }, orderBy: { seq: "asc" } });
+  const covered = found && entries.slice(0, found.seq).map((e) => e.contentHash);
+  return {
+    checkpoint: found && {
+      madeAt: found.createdAt,
+      entries: found.seq,
+      stampedBy: found.stampedBy,
+      statement: found.statement,
+      signature: found.signature,
+      address: `${publicFile(issuerId, "checkpoints.json")}?before=${found.seq + 1}`,
+    },
+    entries: own.map((seq) => ({
+      text: entries[seq - 1].hashVersion === 3 ? entryText(entries[seq - 1]) : null,
+      path: covered && treePath(covered, seq - 1),
+    })),
+  };
 }
 
 /** Public, newest first. Anyone who keeps a copy can hold the institution, and us, to it. */

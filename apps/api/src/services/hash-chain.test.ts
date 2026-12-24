@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { againstCheckpoints, computeEntryHash, verifyEvents, CURRENT_HASH_VERSION } from "./hash-chain.js";
+import { againstCheckpoints, computeEntryHash, entryText, verifyEvents, CURRENT_HASH_VERSION } from "./hash-chain.js";
 
 type Entry = Parameters<typeof verifyEvents>[0][number];
 
-/** Builds a valid chain: optional legacy v1 entries first, then v2 entries. */
+/** Builds a valid chain: optional legacy v1 entries first, then current ones. */
 function buildChain(legacyCount: number, v2Count: number): Entry[] {
   const events: Entry[] = [];
   let prevHash: string | null = null;
@@ -52,16 +52,18 @@ test("deleting an entry is detected through the sequence gap", () => {
   assert.equal(verifyEvents(chain).chainValid, false);
 });
 
-test("v2 hash commits to position and every column a verifier reads", () => {
+test("v2 and v3 hashes commit to position and every column a verifier reads", () => {
   const base = {
     hashVersion: 2, seq: 1, prevHash: null, canonicalData: { a: 1 },
     issuerId: "i1", credentialId: "c1", eventType: "verified", createdBy: "u1",
   };
-  for (const change of [
-    { seq: 2 }, { prevHash: "x" }, { issuerId: "i2" }, { credentialId: "c2" },
-    { eventType: "revoked" }, { createdBy: "u2" }, { canonicalData: { a: 2 } },
-  ]) {
-    assert.notEqual(computeEntryHash(base), computeEntryHash({ ...base, ...change }), JSON.stringify(change));
+  for (const hashVersion of [2, 3]) {
+    for (const change of [
+      { seq: 2 }, { prevHash: "x" }, { issuerId: "i2" }, { credentialId: "c2" },
+      { eventType: "revoked" }, { createdBy: "u2" }, { canonicalData: { a: 2 } },
+    ]) {
+      assert.notEqual(computeEntryHash({ ...base, hashVersion }), computeEntryHash({ ...base, hashVersion, ...change }), JSON.stringify(change));
+    }
   }
 });
 
@@ -112,4 +114,13 @@ test("a rebuilt or shortened chain contradicts its checkpoints", () => {
   assert.deepEqual(check(chain.slice(0, 3)), [false, "e3", "valid valid rewritten"]);
   assert.deepEqual(check(chain.slice(0, 2)), [false, null, "valid valid"]);
   assert.deepEqual(check(chain, false), [false, "e3", "valid valid rewritten rewritten rewritten"]);
+});
+
+test("the public text of an entry leaves out what the check page may not show", () => {
+  const [entry] = buildChain(0, 1);
+  entry.createdBy = "staff-7";
+  entry.canonicalData = { credentialTitle: "MSc", issueDate: "2024-03-05T00:00:00.000Z", candidateId: "person-9", certificateNumber: "N-1", reason: "note" };
+  const text = entryText(entry);
+  assert.ok(text.includes('"title":"MSc"') && text.includes('"year":2024'));
+  for (const secret of ["staff-7", "person-9", "N-1", "note", "03-05"]) assert.ok(!text.includes(secret), secret);
 });

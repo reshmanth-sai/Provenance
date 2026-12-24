@@ -55,7 +55,7 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
         issueDate: c.issueDate,
         documentId: c.documentId,
         analysisStatus: c.document?.analysisStatus ?? null,
-        fingerprint: c.credentialEvents[0]?.hashVersion === 2 ? c.credentialEvents[0].contentHash : null,
+        fingerprint: c.credentialEvents[0]?.hashVersion > 1 ? c.credentialEvents[0].contentHash : null,
         canSign: canSign(c),
         rejectionReason: c.status === "rejected" ? (c.verificationRequests[0]?.rejectionReason ?? null) : null,
       })),

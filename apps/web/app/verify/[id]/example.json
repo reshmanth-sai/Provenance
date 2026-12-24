@@ -1,0 +1,53 @@
+{
+  "key": "z6MkuXwoyE1CvWi4mtF685jTR8o3rHtYceskJAit9pZANVts",
+  "credential": {
+    "type": "degree",
+    "title": "Bachelor of Science",
+    "institution": "Westmere University",
+    "domain": "westmere.example",
+    "year": 2024,
+    "name": "Maya Lindqvist"
+  },
+  "verification": {
+    "status": "verified",
+    "issuerVerified": true
+  },
+  "integrity": {
+    "chainValid": true,
+    "fingerprint": "d36ab9af2677aed27e87a57fa54b287e490b1eab6cc86e9bb6ca80d72c59af9b",
+    "entriesInRecord": 131,
+    "nameSalt": "e0fcab987236cb02bba4919f9ea8280d",
+    "events": [
+      {
+        "eventType": "issued",
+        "position": 128,
+        "result": "valid"
+      }
+    ],
+    "proof": {
+      "checkpoint": {
+        "madeAt": "2024-06-14T15:00:00.000Z",
+        "entries": 131,
+        "stampedBy": "a timestamp service",
+        "statement": "provenance checkpoint v1\nkey did:web:example.com:institutions:westmere#z6MkuXwoyE1CvWi4mtF685jTR8o3rHtYceskJAit9pZANVts\nmade 2024-06-14T15:00:00.000Z\nentries 131\nfingerprint 39a33119ad1d841ee8e607483efe988612b9f19a96aa222ff6c0921abcefed6e\nroot 7314c52cc02cb10c24c43a5b383785c8e93764e29520f913d13d9f39965ca9c7\n",
+        "signature": "z3vZCRwCwaTgsZeVGmUQ5zo1TFe4XUzKzDqRjKvckzHNe7z11P8Vc1UEScyYtL2n7gfVVq6GDU1yynXDpur5nEtFM",
+        "address": null
+      },
+      "entries": [
+        {
+          "text": "provenance entry v3\n{\"credentialId\":\"example\",\"eventType\":\"issued\",\"holderHash\":\"4bbab65aa90e6d9c0d42b37204ed5ca04f6a17730d38953a6da89e36cb9c1304\",\"issuerId\":\"westmere\",\"prevHash\":\"83eea187971840d5aa948f02de57ebb3ce489b2d117f0b55e536369d49c2bdca\",\"seq\":128,\"title\":\"Bachelor of Science\",\"type\":\"degree\",\"year\":2024}\n2b4212cb583f5c26f574dbd714e23cb685ac08d4972c42e2c8a51afc4deb01ec",
+          "path": [
+            "8ad86ad6ff2a14670973c7aa217b7f3f4559d598beac2d466a1bd7fbaa41496f",
+            "45472d9cca5e0813fce2b12647aac134f315b5026fe66b8b8fdd988723e8accd",
+            "13fb72950c4c8fa864bd8b35e46f0a941d453bea64c845b35d5974075413a070",
+            "601777ba08c23da84b1002d8b2590ee66c9ebb5723ffac01d47427416500c67d",
+            "c1e3d8557ad361a1db579e0f54c92a6369d97c3487b92bfa1201fb0079a91536",
+            "ebc0a6f8f215be009e9d632104daa34fe3307180ad8b8f59d44c9a2532805ee1",
+            "d5f55963c562cc563400213ee8a9f24e0dc0e7bf2f3dc10b41d467a818dfd5e7",
+            "e2db542796b869c74666c9cf596a0d04437d8828f1724bea8759714adcc3ddf3"
+          ]
+        }
+      ]
+    }
+  }
+}

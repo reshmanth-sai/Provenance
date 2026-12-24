@@ -1,7 +1,7 @@
 import { Router, Request, Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { prisma } from "@provenance/db";
-import { coveringCheckpoint, listCheckpoints, verifyChain } from "../services/checkpoints.js";
+import { proofFor, listCheckpoints, verifyChain } from "../services/checkpoints.js";
 import { isShortFormOf, matchesRecord } from "../services/holder.js";
 import { generateQrPng, generateQrSvg } from "../services/qr-generator.js";
 
@@ -211,6 +211,7 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
         type: credential.credentialType,
         title: credential.credentialTitle,
         institution: credential.issuer ? credential.issuer.name : null,
+        domain: credential.issuer?.domainVerifiedAt ? credential.issuer.domain : null,
         year: credential.issueDate ? credential.issueDate.getUTCFullYear() : null,
         // Filled in below, only for a name an institution recorded and the graduate chose to show.
         name: null as string | null,
@@ -276,10 +277,12 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
         algorithm: "SHA-256",
         chainValid: thisCredentialChainValid,
         // Version 1 hashes cover only the credential's own data, so publishing one would let people test guesses.
-        fingerprint: ownEvents[0]?.hashVersion === 2 ? ownEvents[0].contentHash : null,
+        fingerprint: ownEvents[0]?.hashVersion > 1 ? ownEvents[0].contentHash : null,
         events: credentialEvents,
-        // The first public summary that covers everything said about this credential.
-        checkpoint: thisCredentialChainValid ? await coveringCheckpoint(credential.issuerId, ownEvents[ownEvents.length - 1].seq) : null,
+        entriesInRecord: auditResult.entries.length,
+        // For the visitor's browser, which redoes these checks. The salt goes only with a name that is shown.
+        proof: thisCredentialChainValid ? await proofFor(credential.issuerId, ownEvents.map((e) => e.seq), auditResult.entries) : null,
+        nameSalt: baseResponse.credential.name ? credential.holderSalt : null,
       },
     });
   } catch (error) {
