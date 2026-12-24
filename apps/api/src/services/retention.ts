@@ -39,6 +39,8 @@ async function cleanUp(): Promise<void> {
   const expired = { where: { expiresAt: { lt: new Date() } } };
   await prisma.session.deleteMany(expired);
   await prisma.emailToken.deleteMany(expired);
+  await prisma.watch.deleteMany({ where: { checkedAt: { lt: new Date(Date.now() - 365 * DAY) } } });
+  await prisma.alert.deleteMany({ where: { nextTryAt: null, createdAt: { lt: new Date(Date.now() - 90 * DAY) } } });
   if (env.DOCUMENT_RETENTION_DAYS) {
     const count = await deleteOldFiles(env.DOCUMENT_RETENTION_DAYS);
     if (count) log.info(`[RETENTION] deleted the files of ${count} documents`);

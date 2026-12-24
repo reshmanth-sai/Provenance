@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import Alerts from "./Alerts";
 import { Ask, CopyRow, Field, Notice, Page, Waiting, day, s, useLoad } from "../../components/register";
 import { useAuth } from "../../context/AuthContext";
 import { send } from "../../lib/passkey";
@@ -70,6 +71,8 @@ export default function KeysPage() {
           <button type="submit" disabled={busy || !user?.emailVerified} className={s.button}>{busy ? "Creating…" : "Create key"}</button>
         </form>
       </section>
+
+      {data.keys.length > 0 && <Alerts />}
 
       {removing && (
         <Ask title={`Remove “${removing.name}”?`} action="Remove" danger onClose={() => setRemoving(null)}

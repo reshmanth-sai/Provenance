@@ -5,6 +5,7 @@ import { env } from "../env.js";
 import { sendError, validateBody } from "../lib/http.js";
 import { checksBody } from "../lib/schemas.js";
 import { hashToken } from "../services/account.js";
+import { watch } from "../services/alerts.js";
 import { checkCredential } from "../services/check.js";
 import { verifyChain } from "../services/checkpoints.js";
 import { getVerifyUrl } from "../services/qr-generator.js";
@@ -70,6 +71,7 @@ router.post("/checks", wrongKeyLimiter, requireKey, accountLimiter, validateBody
     return chains.get(issuerId)!;
   };
   try {
+    await watch(res.locals.account, (req.body.degrees as string[]).map(findId).filter((id) => id !== undefined));
     const results = [];
     for (const asked of req.body.degrees as string[]) {
       const id = findId(asked);

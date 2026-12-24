@@ -432,7 +432,7 @@ Estimates assume one developer working with AI help, and are rough.
 - [x] **Issuing at scale:** an institution issues up to 500 degrees from one CSV file at `/issuer/issue/many`. It sees every line first, a file with any problem records nothing, and lines already on the record are left out, so sending a file twice is safe. The template is an empty CSV. Saved degree templates were left out, because the file already carries the title and date.
 - [x] **For employers:** a verification API with keys an account can create and remove (`POST /v1/checks`, `/keys`), and a page that explains it (`/employers`).
 - [x] **Check a PDF:** drop a downloaded certificate or signed copy on `/verify`. The browser reads it, checks its signature and shows today's answer.
-- [ ] **For employers, later:** webhooks when a degree is withdrawn.
+- [x] **Withdrawal alerts:** a signed message to a company's own server when a confirmed degree it checked is withdrawn (`/alerts`, Standard Webhooks format).
 - [x] **LinkedIn:** each confirmed degree has "Add to LinkedIn", which opens LinkedIn's own form with the title, institution, date and check page filled in.
 - [ ] **Wallet passes** for Apple and Google. Need developer accounts with both.
 - [ ] **Connectors:** Credly, Accredible, and DigiLocker / NAD if India is the target.

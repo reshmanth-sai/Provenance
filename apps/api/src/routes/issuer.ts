@@ -5,6 +5,7 @@ import { HttpError, sendError, validateBody } from "../lib/http.js";
 import { approveBody, issueCredentialBody, issueManyBody, issueManyRow, rejectBody, revokeBody } from "../lib/schemas.js";
 import { tellGraduate } from "../services/notify.js";
 import { verifyChain } from "../services/checkpoints.js";
+import { queueAlerts, wake } from "../services/alerts.js";
 import { appendChainEvent } from "../services/hash-chain.js";
 import { recordName } from "../services/holder.js";
 import { inspect, issueFile, issueOne, type Degree, type Report } from "../services/issuing.js";
@@ -406,10 +407,12 @@ router.post("/credentials/:id/revoke", validateBody(revokeBody), async (req: Req
         revokedBy: actorUserId,
         reason,
       }, actorUserId);
+      await queueAlerts(tx, credential.id);
       return { credential, chainEvent };
     });
 
     // The reason is the institution's own note, so the graduate is not sent it.
+    wake();
     tellGraduate(result.credential.candidateId, "withdrawn", req.issuer!.name, result.credential);
     res.status(200).json({ message: "Credential revoked and recorded to hash chain", ...result });
   } catch (error) {

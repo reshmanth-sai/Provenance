@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { addressProblem } from "./outside.js";
 
 const text = (label: string, max: number) =>
   z.string(`${label} is required`).trim().min(1, `${label} is required`).max(max, `${label} must be at most ${max} characters`);
@@ -100,6 +101,12 @@ const holderName = text("The graduate's name", 200);
 export const issueCredentialBody = z.object({ candidateEmail: email, holderName, ...credentialFields });
 
 export const keyBody = z.object({ name: text("A name for the key", 60) });
+export const alertBody = z.object({
+  url: text("The address", 500).superRefine((url, ctx) => {
+    const problem = addressProblem(url);
+    if (problem) ctx.addIssue(problem);
+  }),
+});
 export const checksBody = z.object({
   degrees: z.array(z.string("Each degree must be a check page link or its ID").max(500, "Each degree must be a check page link or its ID"), "Send degrees as a list of links or IDs")
     .min(1, "Send at least one degree").max(25, "Send at most 25 degrees at a time"),

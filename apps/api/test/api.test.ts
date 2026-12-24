@@ -1304,6 +1304,115 @@ test("an account can send 60 key requests a minute, whichever key it uses", asyn
   assert.deepEqual([statuses.filter((s) => s === 200).length, statuses[60]], [60, 429]);
 });
 
+test("a company's software hears about a withdrawal, signed, and again if it was down", async () => {
+  const got: Array<{ headers: http.IncomingHttpHeaders; body: string }> = [];
+  let answer = 200;
+  const theirs = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    got.push({ headers: req.headers, body });
+    res.writeHead(answer, { location: "http://localhost:1/" }).end();
+  });
+  await new Promise<void>((r) => theirs.listen(0, r));
+  const address = `http://localhost:${(theirs.address() as AddressInfo).port}/hook`;
+  const { sendAlerts } = await import("../src/services/alerts.js");
+  try {
+    const uni = await institution("alerts");
+    const grad = await candidate("alertgrad");
+    const boss = await candidate("alertboss");
+    const quiet = await candidate("alertquiet"); // checks the same degrees, wants no alerts
+    const degree = async (title: string) => (await issue(uni.token, grad.email, title)).json.credential.id as string;
+    const [before1, first, second, unchecked] = [await degree("BSc A"), await degree("BSc B"), await degree("BSc C"), await degree("BSc D")];
+    const keyOf = async (who: { token: string }) => (await call("POST", "/keys", { name: "k" }, { token: who.token })).json.secret;
+    const [key, quietKey] = [await keyOf(boss), await keyOf(quiet)];
+    const check = (k: string, ...degrees: string[]) => call("POST", "/v1/checks", { degrees }, { token: k });
+    const withdraw = async (id: string) => assert.equal((await call("POST", `/issuer/credentials/${id}/revoke`, { reason: "private note" }, { token: uni.token })).status, 200);
+    const mine = async () => (await call("GET", "/alerts", undefined, { token: boss.token })).json;
+
+    assert.equal((await call("PUT", "/alerts", { url: address }, { token: (await candidate("alertnew", { verified: false })).token })).status, 403);
+    await check(key, before1); // before alerts were on, so nothing is kept
+    const { secret } = (await call("PUT", "/alerts", { url: address }, { token: boss.token })).json;
+    await check(key, first, `https://x.test/verify/${second}`, "nonsense");
+    await check(key, first);
+    await check(quietKey, first);
+    assert.equal(await db.prisma.watch.count({ where: { credentialId: { in: [before1, first, second, unchecked] } } }), 2);
+    assert.equal((await mine()).watching, 2);
+    assert.equal(JSON.stringify(await mine()).includes(secret), false, "the secret is shown once");
+
+    for (const id of [before1, unchecked, first]) await withdraw(id);
+    await sendAlerts();
+    assert.equal(got.length, 1);
+    const { headers, body } = got[0];
+    assert.deepEqual(JSON.parse(body).data, { answer: "withdrawn", checkPage: `http://web.test/verify/${first}` });
+    const signature = crypto.createHmac("sha256", Buffer.from(secret.slice(6), "base64")).update(`${headers["webhook-id"]}.${headers["webhook-timestamp"]}.${body}`).digest("base64");
+    assert.equal(headers["webhook-signature"], `v1,${signature}`);
+
+    answer = 302; // a redirect is a failure, never followed
+    await withdraw(second);
+    await sendAlerts();
+    assert.equal(got.length, 2);
+    let [alert] = (await mine()).recent;
+    assert.deepEqual([alert.deliveredAt, alert.problem, alert.title], [null, "Your server answered 302", "BSc C"]);
+    await sendAlerts();
+    assert.equal(got.length, 2, "it waits before trying again");
+    const soon = () => db.prisma.alert.updateMany({ where: { id: alert.id, nextTryAt: { not: null } }, data: { nextTryAt: new Date() } });
+    for (let i = 0; i < 6; i++) { await soon(); await sendAlerts(); }
+    assert.equal(got.length, 8);
+    assert.equal(new Set(got.slice(1).map((g) => g.headers["webhook-id"])).size, 1, "every try has the same id");
+    [alert] = (await mine()).recent;
+    assert.deepEqual([alert.deliveredAt, alert.nextTryAt], [null, null]);
+    assert.equal(outbox.filter((m) => m.to === boss.email && /missed a withdrawal/.test(m.subject)).length, 1);
+
+    answer = 204;
+    assert.deepEqual((await call("POST", "/alerts/test", undefined, { token: boss.token })).json, { problem: null });
+    const changed = (await call("PUT", "/alerts", { url: address }, { token: boss.token })).json.secret;
+    assert.notEqual(changed, secret);
+    assert.equal((await call("DELETE", "/alerts", undefined, { token: boss.token })).status, 200);
+    assert.deepEqual(await mine(), { url: null, watching: 0, recent: [] });
+    assert.equal((await call("POST", "/alerts/test", undefined, { token: boss.token })).status, 404);
+  } finally {
+    theirs.close();
+  }
+});
+
+test("a withdrawal during a check is either in the answer or in an alert", async () => {
+  const { watch, queueAlerts } = await import("../src/services/alerts.js");
+  const uni = await institution("alertrace");
+  const grad = await candidate("racegrad");
+  const { id: userId } = await db.prisma.user.findUniqueOrThrow({ where: { email: (await candidate("raceboss")).email } });
+  await db.prisma.alertAddress.create({ data: { userId, url: "http://localhost:1/", secret: "whsec_AAAA" } });
+  const id = (await issue(uni.token, grad.email, "BSc Race")).json.credential.id;
+  let watched: Promise<void>;
+  await db.prisma.$transaction(async (tx) => {
+    await tx.credential.update({ where: { id }, data: { status: "revoked" } });
+    watched = watch(userId, [id]); // starts now, must wait for this withdrawal
+    await new Promise((r) => setTimeout(r, 300));
+    await queueAlerts(tx, id);
+  });
+  await watched!;
+  assert.equal(await db.prisma.watch.count({ where: { credentialId: id } }), 0, "it waited, so the answer that follows says withdrawn");
+});
+
+test("alerts can't be pointed at a private network", async () => {
+  const { addressProblem, isPublic, post } = await import("../src/lib/outside.js");
+  for (const url of [
+    "http://example.com/", "ftp://example.com/", "nonsense", "https://user:pw@example.com/", "https://example.com:8443/", "https://localhost/", "https://127.0.0.1/", "https://2130706433/",
+    "https://0x7f.1/", "https://10.1.2.3/", "https://169.254.169.254/latest", "https://[::1]/", "https://[::ffff:10.0.0.1]/", "https://[fd00::1]/", "https://[2002:7f00:1::]/", "https://db.internal/", "https://intranet/", "http://localhost.example.com/",
+  ]) assert.notEqual(addressProblem(url), null, url);
+  for (const url of ["https://example.com/hook?a=1", "https://8.8.8.8/", "https://[2606:4700::1111]/"]) assert.equal(addressProblem(url), null, url);
+  for (const ip of ["100.64.0.1", "172.31.255.255", "192.168.1.1", "0.0.0.0", "224.0.0.1", "::", "fe80::1", "64:ff9b::a00:1", "2001:db8::1"]) assert.equal(isPublic(ip), false, ip);
+
+  // A public-looking name that leads inside is caught while connecting.
+  const dnsModule = await import("node:dns");
+  const real = dnsModule.default.lookup;
+  (dnsModule.default as any).lookup = (_h: string, _o: unknown, done: Function) => done(null, [{ address: "93.184.215.14", family: 4 }, { address: "127.0.0.1", family: 4 }]);
+  try {
+    assert.equal(await post("https://rebind.example.com/", "{}", {}), "The address leads to a private network");
+  } finally {
+    dnsModule.default.lookup = real;
+  }
+});
+
 test("the API description covers every route and its guards", async () => {
   const { listOperations, summaryFor } = await import("../src/openapi.js");
   const operations = listOperations();

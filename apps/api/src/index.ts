@@ -11,6 +11,7 @@ import { checkRasterizerAvailability } from "./services/pdf-rasterizer.js";
 import { flushLogs, log, logRequests } from "./lib/log.js";
 import { visitorAddress } from "./middleware/visitor.js";
 import { MOUNTS, openApiDocument } from "./openapi.js";
+import { startAlerts } from "./services/alerts.js";
 import { startCheckpoints } from "./services/checkpoints.js";
 import { startReminders } from "./services/reminders.js";
 import { startCleanUp } from "./services/retention.js";
@@ -142,6 +143,7 @@ if (require.main === module) {
     startCleanUp();
     startReminders();
     startCheckpoints();
+    startAlerts();
     const rast = checkRasterizerAvailability();
     if (!rast.available) {
       log.warn("No PDF rasterizer found (neither 'pdftoppm' nor 'sips' is in PATH). PDF visual analysis and OCR fallback will fail.");

@@ -41,11 +41,34 @@ const ANSWERS = [
   ["not_found", "Nothing here has that link or ID. Check that it was copied in full."],
 ];
 
+const ALERT = `{
+  "type": "degree.withdrawn",
+  "timestamp": "2027-03-02T14:05:00.000Z",
+  "data": {
+    "answer": "withdrawn",
+    "checkPage": "https://…/verify/5b0f6c1e-93d4-4c57-8a2b-7d1e90c4f3a6"
+  }
+}`;
+
+const CHECK_ALERT = `import { createHmac, timingSafeEqual } from "node:crypto";
+
+// secret: the whsec_… you copied. body: the exact text you received.
+export function isFromProvenance(headers, body, secret) {
+  const id = headers["webhook-id"], time = headers["webhook-timestamp"];
+  if (Math.abs(Date.now() / 1000 - Number(time)) > 300) return false;
+  const key = Buffer.from(secret.replace("whsec_", ""), "base64");
+  const expected = Buffer.from("v1," + createHmac("sha256", key)
+    .update(id + "." + time + "." + body).digest("base64"));
+  const given = Buffer.from(headers["webhook-signature"] ?? "");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}`;
+
 const LIMITS = [
   ["You need the link first.", "The candidate gives it to you. You can’t search for a person or list anyone’s degrees."],
   ["The name may be missing.", "It’s there only if the graduate chose to show it. If it’s null, ask them to turn it on, so you know the degree is theirs."],
-  ["An answer is true when you ask.", "We don’t tell you if a degree is withdrawn later. Check again before you rely on it."],
+  ["An answer is true when you ask.", "Alerts cover withdrawals only, and one can arrive late or not at all. Check again before you rely on a degree."],
   ["There’s a limit.", "Up to 25 degrees in a request, and 60 requests a minute for each account."],
+  ["Alerts need a list.", "With alerts on, we keep which degrees your account checked, for a year after the last check. Turn alerts off and the list is deleted. Without alerts, we don’t keep one."],
   ["The key belongs on your server.", "Anyone who has it can use up your limit. It can’t change a degree or see anything a check page doesn’t show. If it leaks, remove it and create another."],
 ];
 
@@ -78,7 +101,20 @@ export default function EmployersPage() {
         </div>
       </section>
 
-      <section className={styles.band}>
+      <section id="alerts" className={styles.band}>
+        <div className={styles.split}>
+          <h2>Hear when a degree is withdrawn.</h2>
+          <p>Add an address on your server, and we send it this when a confirmed degree you checked is withdrawn. Answer with any 2xx status. If you don’t, we try six more times over about two days, then email you.</p>
+        </div>
+        <pre className={styles.code} tabIndex={0} role="region" aria-label="Example alert">{ALERT}</pre>
+        <div className={styles.split} style={{ marginTop: 64 }}>
+          <h3>Make sure it came from us.</h3>
+          <p>Every message is signed with a secret only you and we have. This checks it in Node. Libraries for Standard Webhooks work too. The same message can arrive twice, with the same webhook-id.</p>
+        </div>
+        <pre className={styles.code} tabIndex={0} role="region" aria-label="Code that checks an alert’s signature">{CHECK_ALERT}</pre>
+      </section>
+
+      <section className={`${styles.band} ${styles.tint}`}>
         <h2>Before you build on it.</h2>
         <div className={styles.limits}>
           {LIMITS.map(([title, text]) => <div key={title}><h3>{title}</h3><p>{text}</p></div>)}

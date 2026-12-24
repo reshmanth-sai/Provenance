@@ -2,6 +2,7 @@ import type { Router } from "express";
 import { z } from "zod";
 import { authenticateToken } from "./middleware/auth.js";
 import adminRoutes from "./routes/admin.js";
+import alertRoutes from "./routes/alerts.js";
 import authRoutes from "./routes/auth.js";
 import candidateRoutes from "./routes/candidate.js";
 import documentRoutes from "./routes/documents.js";
@@ -20,6 +21,7 @@ export const MOUNTS: Array<[string, Router]> = [
   ["/admin", adminRoutes],
   ["/issuer", issuerRoutes],
   ["/keys", keyRoutes],
+  ["/alerts", alertRoutes],
   ["/v1", v1Routes],
   ["/", publicRoutes],
 ];
@@ -84,6 +86,10 @@ const SUMMARIES: Record<string, string> = {
   "GET /keys": "Your keys for checking degrees from other software",
   "POST /keys": "Create a key. The answer is the only time it is shown",
   "DELETE /keys/{id}": "Remove a key. It stops working at once",
+  "GET /alerts": "Your alert address, how many degrees it covers, and the latest alerts",
+  "PUT /alerts": "Set the address that hears when a degree you checked is withdrawn. The answer is the only time the signing secret is shown",
+  "DELETE /alerts": "Turn alerts off and forget which degrees you checked",
+  "POST /alerts/test": "Send a test message to your alert address and report what happened",
   "POST /v1/checks": "Check up to 25 degrees by check page link or ID, with a key instead of signing in",
   "GET /u/{username}": "A candidate's public profile",
   "GET /institutions": "Approved institutions by name, 50 at a time. `q` searches names and proved web addresses, `page` starts at 1",

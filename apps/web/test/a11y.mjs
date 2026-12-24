@@ -30,6 +30,14 @@ const aFile = async (page) => {
   await page.setInputFiles("input[type=file]", new URL("../../../test-fixtures/clean-degree.pdf", import.meta.url).pathname);
   await page.getByRole("button", { name: "Check another file" }).waitFor();
 };
+const alertsOn = async (page) => {
+  await page.fill("#alertUrl", "https://hooks.example.com/provenance");
+  await page.getByRole("button", { name: "Turn on alerts" }).click();
+  await page.getByText("Signing secret", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "Turn off" }).click();
+  await page.locator("#alertUrl").waitFor();
+};
 const newKey = async (page) => {
   await page.fill("#keyName", "Hiring system");
   await page.getByRole("button", { name: "Create key" }).click();
@@ -45,7 +53,7 @@ const VISITS = {
     ["/verify/no-such-record", "h1"], ["/u/clara_o", "li"], ["/u/no-such-person", "h1"],
     ["/how-it-works", "main li"], ["/institutions", "main li"], ["/institutions?q=no-such-place", "h1"], ["/institutions/westmere-university", "dl"], ["/institutions/nobody", "h1"], ["/no-such-page", "h1"],
   ],
-  graduate: [["/dashboard", "main li"], ["/dashboard", "main li", more], ["/dashboard/upload", "form"], ["/dashboard/profile", "form"], ["/keys", "form"], ["/keys", "form", newKey]],
+  graduate: [["/dashboard", "main li"], ["/dashboard", "main li", more], ["/dashboard/upload", "form"], ["/dashboard/profile", "form"], ["/keys", "form"], ["/keys", "form", newKey], ["/keys", "#alertUrl", alertsOn]],
   institution: [
     ["/issuer/queue", "main li"], ["/issuer/queue", "main li", more], ["/issuer/queue/req-clara-cloud-pending", "dl"],
     ["/issuer/queue/req-clara-cloud-pending", "dl", button("Yes, confirm it")],

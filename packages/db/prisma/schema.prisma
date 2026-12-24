@@ -21,6 +21,7 @@ model User {
   recoveryCodes     RecoveryCode[]
   pushDevices       PushDevice[]
   apiKeys           ApiKey[]
+  alertAddress      AlertAddress?
   profile           CandidateProfile?
   documents         Document[]
   credentials       Credential[]
@@ -108,6 +109,48 @@ model ApiKey {
   lastUsedAt DateTime? // to the minute
 
   @@index([userId])
+}
+
+/// Where an account's software hears that a degree it checked was withdrawn.
+model AlertAddress {
+  userId    String    @id
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  url       String
+  secret    String // signs each message. Kept readable, because signing needs it
+  createdAt DateTime  @default(now())
+  warnedAt  DateTime? // last email about alerts that never arrived
+  watches   Watch[]
+  alerts    Alert[]
+}
+
+/// A confirmed degree an account asked about. Deleted with the address, or a year after the last check.
+model Watch {
+  userId       String
+  address      AlertAddress @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  credentialId String
+  credential   Credential   @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  checkedAt    DateTime
+
+  @@id([userId, credentialId])
+  @@index([credentialId])
+}
+
+/// One message to send, written in the same transaction as the withdrawal.
+model Alert {
+  id           String       @id @default(uuid())
+  userId       String
+  address      AlertAddress @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  credentialId String
+  credential   Credential   @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  createdAt    DateTime     @default(now())
+  tries        Int          @default(0)
+  nextTryAt    DateTime?    @default(now()) // null: delivered, or given up
+  deliveredAt  DateTime?
+  problem      String?
+
+  @@index([nextTryAt])
+  @@index([userId, createdAt])
+  @@index([credentialId])
 }
 
 model EmailToken {
@@ -240,6 +283,8 @@ model Credential {
   createdAt            DateTime              @default(now())
   verificationRequests VerificationRequest[]
   credentialEvents     CredentialEvent[]
+  watches              Watch[]
+  alerts               Alert[]
 
   @@unique([issuerId, statusIndex])
 }
