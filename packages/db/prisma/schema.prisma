@@ -135,6 +135,7 @@ model Issuer {
   credentials      Credential[]
   requests         VerificationRequest[]
   credentialEvents CredentialEvent[]
+  checkpoints      Checkpoint[]
 }
 
 model IssuerUser {
@@ -265,6 +266,22 @@ model CredentialEvent {
 
   @@unique([issuerId, seq])
   @@index([issuerId, createdAt])
+}
+
+/// A signed summary of an institution's chain at one moment. Rewriting the chain contradicts it.
+model Checkpoint {
+  issuerId  String
+  issuer    Issuer    @relation(fields: [issuerId], references: [id], onDelete: Restrict)
+  seq       Int // how many entries it covers
+  headHash  String // contentHash of the last one
+  statement String // the exact text that is signed and timestamped
+  signature String
+  createdAt DateTime  @default(now())
+  stampedBy String?
+  stampedAt DateTime?
+  stamp     Bytes? // the timestamp service's reply (RFC 3161)
+
+  @@id([issuerId, seq])
 }
 
 model InstitutionInvite {

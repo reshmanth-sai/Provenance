@@ -6,7 +6,8 @@ import { HttpError, sendError, validateBody } from "../lib/http.js";
 import { approveBody, issueCredentialBody, rejectBody, revokeBody } from "../lib/schemas.js";
 import { sendClaimEmail } from "../services/account.js";
 import { tellGraduate } from "../services/notify.js";
-import { appendChainEvent, verifyChain, verifyEvents } from "../services/hash-chain.js";
+import { verifyChain } from "../services/checkpoints.js";
+import { appendChainEvent } from "../services/hash-chain.js";
 import { recordName } from "../services/holder.js";
 import teamRoutes from "./team.js";
 import { domainRecord, hasDomainRecord } from "../services/domain-proof.js";
@@ -459,12 +460,7 @@ router.get("/chain-audit", async (req: Request, res: Response): Promise<void> =>
   const issuerId = req.issuer!.id;
 
   try {
-    const rawEvents = await prisma.credentialEvent.findMany({
-      where: { issuerId },
-      orderBy: { seq: "asc" },
-    });
-
-    const auditResult = verifyEvents(rawEvents);
+    const { entries: rawEvents, ...auditResult } = await verifyChain(issuerId);
 
     // Map audit validation results back onto full event list
     const resultMap = new Map(auditResult.events.map((e) => [e.id, e.result]));
@@ -507,7 +503,7 @@ router.get("/chain/verify", async (req: Request, res: Response): Promise<void> =
   const issuerId = req.issuer!.id;
 
   try {
-    const auditResult = await verifyChain(issuerId);
+    const { entries: _entries, ...auditResult } = await verifyChain(issuerId);
     res.status(200).json(auditResult);
   } catch (error) {
     log.error("Error verifying hash chain:", error);

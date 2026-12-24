@@ -1,7 +1,7 @@
 import { Router, Request, Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { prisma } from "@provenance/db";
-import { verifyChain } from "../services/hash-chain.js";
+import { coveringCheckpoint, listCheckpoints, verifyChain } from "../services/checkpoints.js";
 import { isShortFormOf, matchesRecord } from "../services/holder.js";
 import { generateQrPng, generateQrSvg } from "../services/qr-generator.js";
 
@@ -167,7 +167,7 @@ router.get("/u/:username", profileLimiter, async (req: Request<{ username: strin
 });
 
 /** What checkers of signed copies read. The web app serves both at the addresses inside every copy. */
-const forCheckers = (file: (issuerId: string) => object | Promise<object>) => async (req: Request<{ issuerId: string }>, res: Response): Promise<void> => {
+const forCheckers = (file: (issuerId: string, query: Request["query"]) => object | Promise<object>) => async (req: Request<{ issuerId: string }>, res: Response): Promise<void> => {
   try {
     const issuer = await prisma.issuer.findUnique({ where: { id: req.params.issuerId }, select: { id: true, status: true } });
     // An institution that is no longer approved vouches for nothing, so its signatures stop checking out too.
@@ -175,7 +175,7 @@ const forCheckers = (file: (issuerId: string) => object | Promise<object>) => as
       res.status(404).json({ error: "Institution not found" });
       return;
     }
-    const document = await file(issuer.id);
+    const document = await file(issuer.id, req.query);
     res.setHeader("Access-Control-Allow-Origin", "*"); // checkers run on other websites
     res.setHeader("Cache-Control", "public, max-age=300");
     res.status(200).json(document);
@@ -184,6 +184,7 @@ const forCheckers = (file: (issuerId: string) => object | Promise<object>) => as
   }
 };
 router.get("/institutions/:issuerId/did.json", forCheckers(didDocument));
+router.get("/institutions/:issuerId/checkpoints.json", forCheckers(listCheckpoints));
 router.get("/institutions/:issuerId/withdrawn.json", forCheckers(withdrawnList));
 
 /**
@@ -277,6 +278,8 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
         // Version 1 hashes cover only the credential's own data, so publishing one would let people test guesses.
         fingerprint: ownEvents[0]?.hashVersion === 2 ? ownEvents[0].contentHash : null,
         events: credentialEvents,
+        // The first public summary that covers everything said about this credential.
+        checkpoint: thisCredentialChainValid ? await coveringCheckpoint(credential.issuerId, ownEvents[ownEvents.length - 1].seq) : null,
       },
     });
   } catch (error) {

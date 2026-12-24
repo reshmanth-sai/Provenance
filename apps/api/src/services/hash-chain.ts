@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { prisma } from "@provenance/db";
+import type { prisma } from "@provenance/db";
 
 /**
  * Deterministically serializes any JavaScript object or primitive into a stable JSON string.
@@ -120,7 +120,7 @@ export async function appendChainEvent(
   });
 }
 
-export type ChainCheck = "valid" | "modified" | "depends_on_invalid";
+export type ChainCheck = "valid" | "modified" | "depends_on_invalid" | "rewritten";
 
 export interface VerifyChainResult {
   events: Array<{ id: string; eventType: string; result: ChainCheck }>;
@@ -168,11 +168,23 @@ export function verifyEvents(
   return { events: results, chainValid: firstBreak === null, firstBreak };
 }
 
-/** Loads an issuer's chain in order and verifies it. */
-export async function verifyChain(issuerId: string): Promise<VerifyChainResult> {
-  const events = await prisma.credentialEvent.findMany({
-    where: { issuerId },
-    orderBy: { seq: "asc" },
-  });
-  return verifyEvents(events);
+/**
+ * Compares a chain that is valid by itself with its checkpoints, oldest first. Someone who controls the database can
+ * rebuild every hash, or drop the newest entries, and the chain alone still looks right. The checkpoints do not.
+ */
+export function againstCheckpoints(
+  result: VerifyChainResult,
+  events: Array<{ contentHash: string }>,
+  checkpoints: Array<{ seq: number; headHash: string }>,
+  newestIsSigned: boolean
+): VerifyChainResult {
+  const broken = checkpoints.findIndex((c, i) =>
+    events[c.seq - 1]?.contentHash !== c.headHash || (i === checkpoints.length - 1 && !newestIsSigned));
+  if (!result.chainValid || broken === -1) return result;
+  const trusted = checkpoints[broken - 1]?.seq ?? 0; // up to here the record still matches what was published
+  return {
+    chainValid: false,
+    firstBreak: result.events[trusted]?.id ?? null, // null: the entries are gone
+    events: result.events.map((e, i) => (i < trusted ? e : { ...e, result: "rewritten" })),
+  };
 }

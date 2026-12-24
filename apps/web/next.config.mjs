@@ -37,7 +37,7 @@ const nextConfig = {
       return [
         // The addresses inside every signed copy, so they must never move.
         {
-          source: "/institutions/:id/:file(did\\.json|withdrawn\\.json)",
+          source: "/institutions/:id/:file(did\\.json|withdrawn\\.json|checkpoints\\.json)",
           destination: `${backendUrl.replace(/\/+$/, "")}/institutions/:id/:file`,
         },
         {

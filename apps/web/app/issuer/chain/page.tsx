@@ -18,7 +18,7 @@ interface Entry {
 interface Chain { chainValid: boolean; totalEvents: number; events: Entry[] }
 
 const DONE: Record<string, string> = { issued: "Issued", verified: "Confirmed", revoked: "Withdrawn", rejected: "Turned down" };
-const RESULT: Record<string, [Tone, string]> = { valid: ["good", "Unchanged"], modified: ["bad", "Changed"], depends_on_invalid: ["bad", "Follows a changed entry"] };
+const RESULT: Record<string, [Tone, string]> = { valid: ["good", "Unchanged"], modified: ["bad", "Changed"], depends_on_invalid: ["bad", "Follows a changed entry"], rewritten: ["bad", "Doesn’t match the checkpoint"] };
 const PAGE = 20;
 
 export default function RecordPage() {
@@ -34,14 +34,14 @@ export default function RecordPage() {
   return (
     <Page title="Your record" lede="Every degree you issued, confirmed or withdrew, in order. Each seal depends on the one before it, so changing an old entry breaks every seal after it."
       actions={<button type="button" onClick={recheck} disabled={checking} className={s.plain}>{checking ? "Checking…" : "Check it again"}</button>}>
-      {!data || error ? <Waiting error={error} retry={reload} /> : newest.length === 0 ? (
+      {!data || error ? <Waiting error={error} retry={reload} /> : newest.length === 0 && data.chainValid ? (
         <Empty title="Your record is empty."><p>The first degree you issue or confirm becomes entry 1.</p></Empty>
       ) : (
         <>
           <Notice tone={data.chainValid ? "plain" : "bad"}>
             {data.chainValid
               ? <><b>{data.totalEvents === 1 ? "The one entry matches." : `All ${data.totalEvents} entries match.`}</b>Each one still gives the same fingerprint as the day it was recorded.</>
-              : <><b>Something in this record was changed.</b>Find the entry marked “Changed” below, compare it with your own files, and contact the Provenance administrator before relying on it.</>}
+              : <><b>Something in this record was changed.</b>Compare the entries marked in red below with your own files. If none are marked, the newest entries were deleted. Tell the Provenance administrator before relying on it.</>}
           </Notice>
           <ul className={s.rows}>
             {newest.slice(0, shown).map((e) => {

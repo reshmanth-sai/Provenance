@@ -20,8 +20,11 @@ const schema = z
     MAIL_FROM: z.string().default("Provenance <no-reply@localhost>"),
     // Shared with the web app, so its lookups count against each visitor. Unset, they all share one limit.
     WEB_SERVER_KEY: secret.optional(),
-    // Signs downloadable copies of degrees. Unset turns them off. Changing it, or FRONTEND_URL, breaks every copy already downloaded.
+    // Signs downloadable copies of degrees, and checkpoints of each record. Unset turns both off.
+    // Changing it breaks every copy already downloaded and makes every record with a checkpoint look rewritten.
     SIGNING_KEY: secret.optional(),
+    // An RFC 3161 service that signs each checkpoint with the time. It receives a fingerprint and nothing else.
+    TIMESTAMP_URL: z.url().regex(/^https:|^http:\/\/localhost[:/]/, "must start with https://").optional(),
     // Notifications on graduates' devices. Unset turns them off; emails still go out. Make a pair with: npx web-push generate-vapid-keys
     VAPID_PUBLIC_KEY: z.string().regex(/^[\w-]{87}$/, "is not a VAPID public key").optional(),
     VAPID_PRIVATE_KEY: z.string().regex(/^[\w-]{43}$/, "is not a VAPID private key").optional(),

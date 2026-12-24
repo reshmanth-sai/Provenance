@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeEntryHash, verifyEvents, CURRENT_HASH_VERSION } from "./hash-chain.js";
+import { againstCheckpoints, computeEntryHash, verifyEvents, CURRENT_HASH_VERSION } from "./hash-chain.js";
 
 type Entry = Parameters<typeof verifyEvents>[0][number];
 
@@ -88,4 +88,28 @@ test("unknown hash versions and a non-null genesis prevHash are rejected", () =>
   genesis[0].prevHash = "abc";
   genesis[0].contentHash = computeEntryHash(genesis[0]);
   assert.equal(verifyEvents(genesis).chainValid, false);
+});
+
+test("a rebuilt or shortened chain contradicts its checkpoints", () => {
+  const chain = buildChain(0, 5);
+  const points = [2, 4].map((seq) => ({ seq, headHash: chain[seq - 1].contentHash }));
+  const check = (events: Entry[], signed = true) => {
+    const { chainValid, firstBreak, events: seen } = againstCheckpoints(verifyEvents(events), events, points, signed);
+    return [chainValid, firstBreak, seen.map((e) => e.result).join(" ")];
+  };
+  assert.deepEqual(check(chain), [true, null, "valid valid valid valid valid"]);
+
+  // Entry 3 is replaced and every later hash recomputed, so the chain alone looks fine.
+  const rebuilt = structuredClone(chain);
+  rebuilt[2].canonicalData = { forged: true };
+  for (let i = 2; i < rebuilt.length; i++) {
+    rebuilt[i].prevHash = rebuilt[i - 1].contentHash;
+    rebuilt[i].contentHash = computeEntryHash(rebuilt[i]);
+  }
+  assert.equal(verifyEvents(rebuilt).chainValid, true);
+  assert.deepEqual(check(rebuilt), [false, "e3", "valid valid rewritten rewritten rewritten"]);
+
+  assert.deepEqual(check(chain.slice(0, 3)), [false, "e3", "valid valid rewritten"]);
+  assert.deepEqual(check(chain.slice(0, 2)), [false, null, "valid valid"]);
+  assert.deepEqual(check(chain, false), [false, "e3", "valid valid rewritten rewritten rewritten"]);
 });

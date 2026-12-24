@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import dgram from "node:dgram";
 import fs from "node:fs";
+import http from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -70,6 +71,22 @@ dns.on("message", (query, from) => {
   dns.send(Buffer.concat(parts), from.port, from.address);
 });
 
+/** A stand-in timestamp service: it answers with the reply's outline, around the fingerprint and number it was asked about. */
+let clock: "ok" | "down" = "ok";
+const stamped: Buffer[] = [];
+const tsa = http.createServer(async (req, res) => {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk);
+  if (clock === "down") return void res.writeHead(503).end();
+  const query = Buffer.concat(chunks);
+  stamped.push(query);
+  const hash = query.subarray(query.indexOf(Buffer.from([0x04, 0x20])), query.indexOf(Buffer.from([0x04, 0x20])) + 34);
+  const nonce = query.subarray(-13, -3); // before "include the certificate"
+  const time = Buffer.concat([Buffer.from([0x18, 15]), Buffer.from("20270102030405Z")]);
+  const body = Buffer.concat([Buffer.from("3003020100", "hex"), hash, Buffer.from([0x02, 1, 9]), time, nonce]);
+  res.end(Buffer.concat([Buffer.from([0x30, body.length]), body]));
+});
+
 let base: string;
 let close: () => Promise<void>;
 let db: typeof import("@provenance/db");
@@ -79,6 +96,8 @@ let outbox: typeof import("../src/services/mailer.js").testOutbox;
 before(async () => {
   await new Promise<void>((r) => dns.bind(0, "127.0.0.1", r));
   process.env.DNS_SERVER = `127.0.0.1:${dns.address().port}`;
+  await new Promise<void>((r) => tsa.listen(0, r));
+  process.env.TIMESTAMP_URL = `http://localhost:${(tsa.address() as AddressInfo).port}/`;
   db = await import("@provenance/db");
   outbox = (await import("../src/services/mailer.js")).testOutbox;
   queue = await import("../src/services/analysis-queue.js");
@@ -91,6 +110,7 @@ before(async () => {
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
     dns.close();
+    tsa.close();
     await db.prisma.$disconnect();
     fs.rmSync(uploads, { recursive: true });
   };
@@ -517,6 +537,74 @@ test("a signed copy checks out in an independent tool without this server, and o
   await db.prisma.issuer.update({ where: { id: uni.id }, data: { status: "rejected" } });
   assert.deepEqual([(await keyFile()).status, (await withdrawn()).status], [404, 404]);
   assert.equal((await call("GET", "/institutions/nothing/did.json")).status, 404);
+});
+
+test("a record is held to its public checkpoints, even if every hash is rebuilt", async () => {
+  const { makeCheckpoints } = await import("../src/services/checkpoints.js");
+  const { computeEntryHash } = await import("../src/services/hash-chain.js");
+  const uni = await institution("checkpointed");
+  const grad = await candidate("checkpointed");
+  const first = (await issue(uni.token, grad.email, "MSc")).json.credential.id;
+  const list = async () => (await call("GET", `/institutions/${uni.id}/checkpoints.json`)).json.checkpoints;
+  const page = async () => (await call("GET", `/verify/${first}`)).json.integrity;
+  assert.equal((await page()).checkpoint, null);
+
+  clock = "down";
+  await makeCheckpoints();
+  assert.deepEqual((await list()).map((c: any) => [c.entries, c.timestamp]), [[1, null]], "published even without a timestamp");
+  clock = "ok";
+  await makeCheckpoints();
+  const [point] = await list();
+  assert.deepEqual([point.timestamp.from, point.timestamp.at], ["localhost", "2027-01-02T03:04:05.000Z"]);
+  assert.ok(stamped.some((q) => q.includes(sha256(point.statement))), "the service is sent the fingerprint of the published text");
+  assert.ok(stamped.every((q) => q.length < 80), "and nothing else");
+  assert.deepEqual([(await page()).checkpoint.stampedBy, (await page()).chainValid], ["localhost", true]);
+
+  // Anyone can check the signature with the institution's public key and nothing of ours.
+  const { publicKeyMultibase } = (await call("GET", `/institutions/${uni.id}/did.json`)).json.verificationMethod[0];
+  const base58 = (text: string) => {
+    let n = 0n;
+    for (const c of text.slice(1)) n = n * 58n + BigInt("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".indexOf(c));
+    const hex = n.toString(16);
+    return Buffer.from(hex.length % 2 ? `0${hex}` : hex, "hex");
+  };
+  const publicKey = crypto.createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: base58(publicKeyMultibase).subarray(2).toString("base64url") }, format: "jwk" });
+  assert.ok(crypto.verify(null, Buffer.from(point.statement), publicKey, Buffer.from(base58(point.signature).toString("hex").padStart(128, "0"), "hex")));
+  assert.ok(point.statement.includes(point.fingerprint));
+
+  const second = (await issue(uni.token, grad.email, "PhD")).json.credential.id;
+  await makeCheckpoints();
+  await makeCheckpoints();
+  assert.deepEqual((await list()).map((c: any) => c.entries), [2, 1], "one per change, newest first");
+  assert.deepEqual((await call("GET", `/institutions/${uni.id}/checkpoints.json?before=2`)).json.checkpoints.map((c: any) => c.entries), [1]);
+  assert.equal((await call("GET", `/institutions/${uni.id}/checkpoints.json?before=x`)).status, 200);
+
+  // Someone with the database replaces the second entry and recomputes its hash. The chain alone cannot tell.
+  const event = await db.prisma.credentialEvent.findFirstOrThrow({ where: { credentialId: second } });
+  const forged = { ...event, canonicalData: { ...(event.canonicalData as object), credentialTitle: "MD" } };
+  const forge = (canonicalData: object, contentHash: string) => db.prisma.credentialEvent.update({ where: { id: event.id }, data: { canonicalData, contentHash } });
+  await forge(forged.canonicalData, computeEntryHash(forged));
+  await db.prisma.credential.update({ where: { id: second }, data: { credentialTitle: "MD" } });
+  const seen = (await call("GET", `/verify/${second}`)).json.integrity;
+  assert.deepEqual([seen.chainValid, seen.events[0].result, seen.checkpoint], [false, "rewritten", null]);
+  assert.equal((await call("GET", `/candidate/credentials/${second}/signed`, undefined, { token: grad.token })).status, 409, "nor is it signed");
+  const audit = (await call("GET", "/issuer/chain-audit", undefined, { token: uni.token })).json;
+  assert.deepEqual([audit.chainValid, audit.events.map((e: any) => e.result)], [false, ["valid", "rewritten"]]);
+
+  // Editing the checkpoint to match does not help without the signing key.
+  const at = { issuerId_seq: { issuerId: uni.id, seq: 2 } };
+  const row = await db.prisma.checkpoint.findUniqueOrThrow({ where: at });
+  const headHash = computeEntryHash(forged);
+  await db.prisma.checkpoint.update({ where: at, data: { headHash, statement: row.statement.replace(row.headHash, headHash) } });
+  assert.equal((await page()).chainValid, false);
+
+  await makeCheckpoints();
+  assert.equal((await list()).length, 2, "a rewritten record gets no new checkpoint");
+  assert.ok(await db.prisma.auditLog.findFirst({ where: { targetId: uni.id, action: "record_does_not_match", severity: "security_alert" } }), "it raises an alert");
+
+  await forge(event.canonicalData as object, event.contentHash);
+  await db.prisma.checkpoint.update({ where: at, data: { headHash: row.headHash, statement: row.statement } });
+  assert.equal((await page()).chainValid, true);
 });
 
 test("the web server's lookups count against each visitor, and nobody else can pick an address", async () => {

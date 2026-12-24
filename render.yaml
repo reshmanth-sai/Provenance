@@ -42,6 +42,8 @@ services:
         sync: false # smtps://user:password@host:465
       - key: SIGNING_KEY # back it up and never change it: downloaded degrees depend on it
         generateValue: true
+      - key: TIMESTAMP_URL # signs each checkpoint with the time; receives a fingerprint only
+        value: https://freetsa.org/tsr
       - key: VAPID_PUBLIC_KEY
         sync: false # both optional, from: npx web-push generate-vapid-keys
       - key: VAPID_PRIVATE_KEY

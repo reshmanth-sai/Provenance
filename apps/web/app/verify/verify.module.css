@@ -28,6 +28,8 @@
 .more li { padding: 16px 0; border-bottom: 1px solid var(--rule); }
 .more li b { display: block; font-weight: 500; }
 .more li span, .qr p { color: var(--soft); }
+.checkpoint { margin-top: 16px; color: var(--soft); }
+.checkpoint a { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .qr { display: flex; gap: 24px; align-items: center; }
 .qr img { background: #fff; border-radius: 3px; flex: none; }
 @media (max-width: 860px) {

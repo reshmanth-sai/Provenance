@@ -16,6 +16,7 @@ interface Result {
     chainValid: boolean;
     fingerprint: string | null;
     events: Array<{ eventType: EventType; position: number; result: string }>;
+    checkpoint?: { madeAt: string; stampedBy: string | null; address: string } | null;
   } | null;
 }
 type Tone = "good" | "bad" | "plain";
@@ -130,10 +131,17 @@ export default function CheckResult({ id, found }: { id: string; found: Result |
                   <span>Entry {e.position} in the institution’s record.{" "}
                     {e.result === "valid" ? "Unchanged since it was written."
                       : e.result === "modified" ? "This entry has been changed."
+                      : e.result === "rewritten" ? "The record was rewritten after it was published, so this entry can’t be trusted."
                       : "An earlier entry was changed, so this one can’t be trusted."}</span>
                 </li>
               ))}
             </ol>
+            {integrity.checkpoint && (
+              <p className={check.checkpoint}>
+                Covered by a <a href={integrity.checkpoint.address}>signed public checkpoint</a> made on {new Date(integrity.checkpoint.madeAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}
+                {integrity.checkpoint.stampedBy && `, with the time confirmed by ${integrity.checkpoint.stampedBy}`}. Rewriting these entries would contradict it.
+              </p>
+            )}
           </div>
         )}
         {!example && (
