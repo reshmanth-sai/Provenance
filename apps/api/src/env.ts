@@ -21,8 +21,10 @@ const schema = z
     // Shared with the web app, so its lookups count against each visitor. Unset, they all share one limit.
     WEB_SERVER_KEY: secret.optional(),
     // Signs downloadable copies of degrees, and checkpoints of each record. Unset turns both off.
-    // Changing it breaks every copy already downloaded and makes every record with a checkpoint look rewritten.
-    SIGNING_KEY: secret.optional(),
+    // To replace it, move the old value to OLD_SIGNING_KEYS. Steps in docs/REPLACE-SIGNING-KEY.md.
+    SIGNING_KEY: secret.regex(/^[^,\s]+$/, "must not contain commas or spaces").optional(),
+    // Replaced keys that still count, separated by commas.
+    OLD_SIGNING_KEYS: z.string().default("").transform((v) => v.split(",").map((k) => k.trim()).filter(Boolean)).pipe(z.array(secret)),
     // An RFC 3161 service that signs each checkpoint with the time. It receives a fingerprint and nothing else.
     TIMESTAMP_URL: z.url().regex(/^https:|^http:\/\/localhost[:/]/, "must start with https://").optional(),
     // Notifications on graduates' devices. Unset turns them off; emails still go out. Make a pair with: npx web-push generate-vapid-keys
@@ -44,6 +46,10 @@ const schema = z
   .refine((e) => !e.S3_BUCKET || (e.S3_ENDPOINT && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY), {
     path: ["S3_BUCKET"],
     message: "also needs S3_ENDPOINT, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY",
+  })
+  .refine((e) => !e.OLD_SIGNING_KEYS.length || (e.SIGNING_KEY && !e.OLD_SIGNING_KEYS.includes(e.SIGNING_KEY)), {
+    path: ["OLD_SIGNING_KEYS"],
+    message: "needs a SIGNING_KEY that is not in the list",
   })
   .refine((e) => !e.VAPID_PUBLIC_KEY === !e.VAPID_PRIVATE_KEY, {
     path: ["VAPID_PUBLIC_KEY"],

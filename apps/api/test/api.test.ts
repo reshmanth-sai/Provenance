@@ -454,12 +454,11 @@ async function checkCopy(copy: any, didDocument: any, list: any) {
   const [vc, { DataIntegrityProof }, { cryptosuite }, v2, ob] = await Promise.all([import("@digitalcredentials/vc"), import("@digitalcredentials/data-integrity"), import("@digitalcredentials/eddsa-rdfc-2022-cryptosuite"), import("@digitalcredentials/credentials-v2-context"), import("@digitalcredentials/open-badges-context")]);
   // @ts-expect-error nor does this one
   const { checkStatus } = await import("@digitalcredentials/vc-bitstring-status-list");
-  const [method] = didDocument.verificationMethod;
   const known = new Map<string, unknown>([
     ...v2.contexts, ...(ob.default ?? ob).contexts,
     [didDocument.id, didDocument],
     [list.id, list],
-    [method.id, { "@context": "https://w3id.org/security/multikey/v1", ...method }],
+    ...didDocument.verificationMethod.map((m: any) => [m.id, { "@context": "https://w3id.org/security/multikey/v1", ...m }]),
   ]);
   const documentLoader = async (url: string) => {
     if (!known.has(url)) throw new Error(`Tried to load ${url}`);
@@ -592,8 +591,8 @@ test("a record is held to its public checkpoints, even if every hash is rebuilt"
   assert.deepEqual([audit.chainValid, audit.events.map((e: any) => e.result)], [false, ["valid", "rewritten"]]);
 
   // Editing the checkpoint to match does not help without the signing key.
-  const at = { issuerId_seq: { issuerId: uni.id, seq: 2 } };
-  const row = await db.prisma.checkpoint.findUniqueOrThrow({ where: at });
+  const row = await db.prisma.checkpoint.findFirstOrThrow({ where: { issuerId: uni.id, seq: 2 } });
+  const at = { issuerId_seq_publicKey: { issuerId: uni.id, seq: 2, publicKey: row.publicKey } };
   const headHash = computeEntryHash(forged);
   await db.prisma.checkpoint.update({ where: at, data: { headHash, statement: row.statement.replace(row.headHash, headHash) } });
   assert.equal((await page()).chainValid, false);
@@ -665,6 +664,74 @@ test("a visitor's browser can redo the checks, and sees any change", async () =>
   await call("PUT", "/candidate/profile", { name: "Asha Rao", publicUsername: grad.username, showName: false }, { token: grad.token });
   const hidden = await page(ids[3]);
   assert.deepEqual([hidden.credential.name, hidden.integrity.nameSalt, await redo(ids[3], hidden)], [null, null, "ok ok ok"]);
+});
+
+test("replacing the signing key keeps old copies good, and a leaked key can be dropped", async () => {
+  const { makeCheckpoints } = await import("../src/services/checkpoints.js");
+  const { checkProof } = await import("../../web/lib/proof.js");
+  const { env } = await import("../src/env.js");
+  const uni = await institution("rekeyed");
+  const grad = await candidate("rekeyed");
+  const id = (await issue(uni.token, grad.email)).json.credential.id;
+  const file = async (name: string) => (await call("GET", `/institutions/${uni.id}/${name}.json`)).json;
+  const download = async () => (await call("GET", `/candidate/credentials/${id}/signed`, undefined, { token: grad.token })).json;
+  const good = async (copy: any) => (await checkCopy(copy, await file("did"), await file("withdrawn"))).verified;
+  /** The check page in a browser that first gets `saved`, if given, from its cache. */
+  const page = async (saved?: unknown) => {
+    const { json } = await call("GET", `/verify/${id}`);
+    const current = await file("did");
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, { cache }: RequestInit) => Response.json(cache === "reload" ? current : saved ?? current)) as typeof fetch;
+    try {
+      return [json.integrity.chainValid, ...(json.integrity.proof ? Object.values(await checkProof(id, json)) : [])].join(" ");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  };
+
+  await makeCheckpoints();
+  const before = await download();
+  const oldDid = await file("did");
+  const [first, second] = [env.SIGNING_KEY!, "n".repeat(40)];
+  const replaced = new Date();
+  try {
+    env.SIGNING_KEY = second;
+    assert.equal(await page(), "false", "forgetting the old key is noticed, not ignored");
+    env.OLD_SIGNING_KEYS = [first];
+    assert.equal(await page(), "true ok ok ok", "nothing changes for visitors, even before the next checkpoint");
+    const after = await download();
+    assert.notEqual(after.proof.verificationMethod, before.proof.verificationMethod);
+    assert.deepEqual([await good(before), await good(after)], [true, true]);
+
+    await makeCheckpoints();
+    await makeCheckpoints();
+    const list = (await file("checkpoints")).checkpoints;
+    assert.deepEqual(list.map((c: any) => [c.entries, c.timestamp !== null]), [[1, true], [1, true]], "the unchanged record is signed again, once");
+    assert.equal((await call("GET", `/institutions/${uni.id}`)).json.recordValid, true);
+
+    // Two checkpoints of the same entries fall on the edge of a page, and neither is lost.
+    const extra = Array.from({ length: 61 }, (_, i) => ({ issuerId: uni.id, seq: 1000 + Math.floor(i / 3) * 2 + Math.min(i % 3, 1), headHash: "x", statement: "x", signature: "x", publicKey: `test${i}` }));
+    await db.prisma.checkpoint.createMany({ data: extra });
+    const sizes: number[] = [];
+    for (let at: string | null = `/institutions/${uni.id}/checkpoints.json`; at; ) {
+      const { json } = await call("GET", at);
+      sizes.push(json.checkpoints.length);
+      at = json.older && json.older.replace("http://web.test", "");
+    }
+    assert.deepEqual(sizes, [49, 14]);
+    await db.prisma.checkpoint.deleteMany({ where: { issuerId: uni.id, headHash: "x" } });
+
+    // The old key leaked: it stops counting, and the record does not depend on it.
+    env.OLD_SIGNING_KEYS = [];
+    assert.deepEqual([await good(before), await good(after)], [false, true]);
+    assert.equal(await page(), "true ok ok ok");
+    assert.equal(await page(oldDid), "true ok ok ok", "a key file saved before the change is asked for again");
+    await db.prisma.checkpoint.deleteMany({ where: { issuerId: uni.id, publicKey: after.proof.verificationMethod.split("#")[1] } });
+    assert.equal(await page(), "false", "a checkpoint by the dropped key alone is not enough");
+  } finally {
+    Object.assign(env, { SIGNING_KEY: first, OLD_SIGNING_KEYS: [] });
+    await db.prisma.checkpoint.deleteMany({ where: { createdAt: { gte: replaced } } }); // every institution was signed again
+  }
 });
 
 test("the directory lists approved institutions only, and says when a record was changed", async () => {

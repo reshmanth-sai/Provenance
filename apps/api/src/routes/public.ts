@@ -204,7 +204,7 @@ router.get("/institutions/:issuerId", verifyLimiter, async (req: Request<{ issue
     }
     const { chainValid } = await verifyChain(issuer.id);
     const latest = await prisma.checkpoint.findFirst({
-      where: { issuerId: issuer.id }, orderBy: { seq: "desc" }, select: { seq: true, headHash: true, createdAt: true, stampedBy: true },
+      where: { issuerId: issuer.id }, orderBy: [{ seq: "desc" }, { createdAt: "desc" }], select: { seq: true, headHash: true, createdAt: true, stampedBy: true },
     });
     res.status(200).json({
       ...publicInstitution(issuer),

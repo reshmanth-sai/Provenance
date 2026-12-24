@@ -276,12 +276,13 @@ model Checkpoint {
   headHash  String // contentHash of the last one
   statement String // the exact text that is signed and timestamped
   signature String
+  publicKey String // whose signature it is; one checkpoint per key
   createdAt DateTime  @default(now())
   stampedBy String?
   stampedAt DateTime?
   stamp     Bytes? // the timestamp service's reply (RFC 3161)
 
-  @@id([issuerId, seq])
+  @@id([issuerId, seq, publicKey])
 }
 
 model InstitutionInvite {

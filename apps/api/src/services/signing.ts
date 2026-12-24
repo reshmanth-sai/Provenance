@@ -9,7 +9,7 @@ import credentialsContext from "../contexts/credentials-v2.json";
 import openBadgesContext from "../contexts/open-badges-3.0.3.json";
 import { verifyChain } from "./checkpoints.js";
 import { matchesRecord } from "./holder.js";
-import { keyFor, multibase, publicFile } from "./issuer-keys.js";
+import { keyFor, keysFor, multibase, publicFile } from "./issuer-keys.js";
 import { getVerifyUrl } from "./qr-generator.js";
 
 // Exact copies of the published files, so signing never waits on, or trusts, another website.
@@ -19,14 +19,15 @@ const CONTEXTS: Record<string, object> = {
 };
 const KINDS: Record<string, string> = { degree: "Degree", certificate: "Certificate", license: "License" };
 
-/** The institution's public key, in the form checkers look for. */
+/** The institution's public keys, in the form checkers look for. Replaced ones stay, so older copies still check out. */
 export function didDocument(issuerId: string) {
-  const { did, keyId, publicKeyMultibase } = keyFor(issuerId);
+  const keys = keysFor(issuerId);
+  const [{ did }] = keys;
   return {
     "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
     id: did,
-    verificationMethod: [{ id: keyId, type: "Multikey", controller: did, publicKeyMultibase }],
-    assertionMethod: [keyId],
+    verificationMethod: keys.map(({ keyId, publicKeyMultibase }) => ({ id: keyId, type: "Multikey", controller: did, publicKeyMultibase })),
+    assertionMethod: keys.map(({ keyId }) => keyId),
   };
 }
 

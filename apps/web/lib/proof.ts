@@ -88,9 +88,13 @@ export async function checkProof(id: string, { credential, verification, integri
   let publicKey = exampleKey;
   if (!publicKey) {
     try {
-      const res = await fetch(`/institutions/${encodeURIComponent(first.issuerId)}/did.json`);
-      if (!res.ok) return outcomes;
-      publicKey = (await res.json()).verificationMethod.find((m: { id: string }) => m.id === keyId)?.publicKeyMultibase;
+      // A saved copy may be from before the key was replaced, so ask again before calling it a mismatch.
+      for (const cache of ["default", "reload"] as const) {
+        const res = await fetch(`/institutions/${encodeURIComponent(first.issuerId)}/did.json`, { cache });
+        if (!res.ok) return outcomes;
+        publicKey ??= (await res.json()).verificationMethod.find((m: { id: string }) => m.id === keyId)?.publicKeyMultibase;
+        if (publicKey) break;
+      }
     } catch {
       return outcomes;
     }
