@@ -20,6 +20,7 @@ model User {
   passkeys          Passkey[]
   recoveryCodes     RecoveryCode[]
   pushDevices       PushDevice[]
+  apiKeys           ApiKey[]
   profile           CandidateProfile?
   documents         Document[]
   credentials       Credential[]
@@ -91,6 +92,20 @@ model PushDevice {
   p256dh    String
   auth      String
   createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Lets a company's software check degrees. Only the SHA-256 of the key is stored.
+model ApiKey {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  keyHash    String    @unique
+  ending     String // last characters, so the owner can tell keys apart
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime? // to the minute
 
   @@index([userId])
 }

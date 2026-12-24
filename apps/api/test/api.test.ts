@@ -1240,6 +1240,70 @@ test("the database protects the hash chain and refuses unknown values", async ()
   assert.equal((await call("GET", "/admin/institutions?status=aproved", undefined, { token: await admin() })).status, 400);
 });
 
+test("a key checks degrees and nothing else, until it is removed", async () => {
+  const uni = await institution("keys");
+  const other = await institution("keysother");
+  const boss = await candidate("boss");
+  const grad = await candidate("keygrad");
+  const good = (await issue(uni.token, grad.email, "BSc in Physics")).json.credential.id;
+  const gone = (await issue(uni.token, grad.email, "BSc in Chemistry")).json.credential.id;
+  const changed = (await issue(other.token, grad.email, "BSc in History")).json.credential.id;
+  const lapsed = (await issue(uni.token, grad.email, "BSc in Law")).json.credential.id;
+  await call("POST", `/issuer/credentials/${gone}/revoke`, { reason: "private note" }, { token: uni.token });
+  await db.prisma.credential.update({ where: { id: changed }, data: { credentialTitle: "PhD in History" } });
+  const uploaded = (await upload(grad.token, uni.name)).json.credential.id;
+
+  const unproved = await candidate("bossnew", { verified: false });
+  assert.equal((await call("POST", "/keys", { name: "x" }, { token: unproved.token })).status, 403);
+  assert.equal((await call("POST", "/keys", { name: "x" }, { token: uni.token })).status, 403);
+  const made = await call("POST", "/keys", { name: "Hiring system" }, { token: boss.token });
+  assert.equal(made.status, 201);
+  const { secret, key } = made.json;
+  assert.match(secret, /^prov_[\w-]{43}$/);
+  assert.equal(JSON.stringify(await db.prisma.apiKey.findUnique({ where: { id: key.id } })).includes(secret), false, "the key is not stored");
+  assert.equal(JSON.stringify((await call("GET", "/keys", undefined, { token: boss.token })).json).includes(secret), false);
+
+  const check = (degrees: unknown, token = secret) => call("POST", "/v1/checks", { degrees }, { token });
+  const link = `https://anywhere.test/verify/${good}?from=mail`;
+  const { status, json } = await check([link, gone, changed, uploaded, crypto.randomUUID(), "hello"]);
+  assert.equal(status, 200);
+  assert.deepEqual(json.results.map((r: any) => [r.answer, r.confirmed]), [
+    ["confirmed", true], ["withdrawn", false], ["record_altered", false], ["unconfirmed", false], ["not_found", false], ["not_found", false],
+  ]);
+  assert.deepEqual(json.results[0], {
+    asked: link, confirmed: true, answer: "confirmed", title: "BSc in Physics", kind: "Degree", year: new Date().getUTCFullYear(), name: null,
+    institution: { name: uni.name, domain: uni.domain }, checkPage: `http://web.test/verify/${good}`,
+  });
+  assert.equal(JSON.stringify(json).includes("private note"), false);
+
+  await call("PUT", "/candidate/profile", { name: "keygrad", publicUsername: grad.username, showName: true }, { token: grad.token });
+  assert.equal((await check([good])).json.results[0].name, "Asha Rao", "only once the graduate shows it");
+  await db.prisma.issuer.update({ where: { id: uni.id }, data: { status: "rejected" } });
+  assert.equal((await check([lapsed])).json.results[0].answer, "not_vouched_for");
+  await db.prisma.issuer.update({ where: { id: uni.id }, data: { status: "approved" } });
+
+  for (const bad of [[], Array(26).fill(good), [5], good]) assert.equal((await check(bad)).status, 400);
+  assert.equal((await call("GET", "/candidate/credentials", undefined, { token: secret })).status, 401, "a key is not a sign-in");
+  assert.equal((await check([good], boss.token)).status, 401, "a sign-in is not a key");
+  assert.equal((await call("POST", "/auth/refresh", undefined, { cookie: boss.cookie })).json.user.hasKeys, true);
+
+  assert.equal((await call("DELETE", `/keys/${key.id}`, undefined, { token: grad.token })).status, 404, "nobody else can remove it");
+  assert.equal((await check([good])).status, 200);
+  assert.equal((await call("DELETE", `/keys/${key.id}`, undefined, { token: boss.token })).status, 200);
+  assert.equal((await check([good])).status, 401);
+
+  const made12 = await Promise.all(Array.from({ length: 12 }, () => call("POST", "/keys", { name: "many" }, { token: boss.token })));
+  assert.equal(made12.filter((r) => r.status === 201).length, 10);
+});
+
+test("an account can send 60 key requests a minute, whichever key it uses", async () => {
+  const boss = await candidate("keybusy");
+  const keys = await Promise.all([1, 2].map(async () => (await call("POST", "/keys", { name: "k" }, { token: boss.token })).json.secret));
+  const statuses = [];
+  for (let i = 0; i < 61; i++) statuses.push((await call("POST", "/v1/checks", { degrees: ["x"] }, { token: keys[i % 2] })).status);
+  assert.deepEqual([statuses.filter((s) => s === 200).length, statuses[60]], [60, 429]);
+});
+
 test("the API description covers every route and its guards", async () => {
   const { listOperations, summaryFor } = await import("../src/openapi.js");
   const operations = listOperations();

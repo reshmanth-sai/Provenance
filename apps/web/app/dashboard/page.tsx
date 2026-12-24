@@ -114,6 +114,7 @@ export default function CandidateDashboard() {
         <Empty title="Nothing here yet.">
           <p>Add a photo or PDF of a degree or certificate. Then ask the institution to confirm it, and share one link with anyone who needs to check.</p>
           <Link href="/dashboard/upload" className={s.button}>Add your first</Link>
+          <p>Checking other people’s degrees for a company? <Link href="/keys" className={s.link}>Create a key instead</Link></p>
         </Empty>
       ) : (
         <ul className={s.rows}>

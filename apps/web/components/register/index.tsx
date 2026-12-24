@@ -136,6 +136,28 @@ export function Field({ id, label, hint, children }: { id: string; label: string
   );
 }
 
+/** Something to paste elsewhere, with a button that copies it. Goes inside a <dl>. */
+export function CopyRow({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      // No clipboard access: the value is selectable on screen.
+    }
+  };
+  return (
+    <div className={s.field}>
+      <dt>{label}</dt>
+      <dd className={s.copy}>
+        <code>{value}</code>
+        <button type="button" onClick={copy} aria-label={`${copied ? "Copied" : "Copy"} ${label.toLowerCase()}`} className={s.link}>{copied ? "Copied" : "Copy"}</button>
+      </dd>
+    </div>
+  );
+}
+
 export const KINDS = [["degree", "Degree or diploma"], ["certificate", "Certificate"], ["transcript", "Transcript"], ["license", "Professional licence"]] as const;
 
 /** Asks before doing something that matters. With `reason`, the answer needs a few words too, starting from `suggest`. */

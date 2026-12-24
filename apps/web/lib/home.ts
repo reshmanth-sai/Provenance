@@ -4,8 +4,9 @@ import type { User } from "../context/AuthContext";
 export function homeFor(user: User): string {
   if (user.needsPasskey) return "/passkey";
   if (user.role === "issuer_staff") return "/issuer/queue";
-  return user.role === "platform_admin" ? "/admin" : "/dashboard";
+  if (user.role === "platform_admin") return "/admin";
+  return user.hasKeys ? "/keys" : "/dashboard";
 }
 
 /** Pages only a signed-in user sees. They carry the app menu, and leave room for it before we know who is here. */
-export const isAppPage = (pathname: string) => /^\/(dashboard|issuer|admin|security)(\/|$)/.test(pathname);
+export const isAppPage = (pathname: string) => /^\/(dashboard|keys|issuer|admin|security)(\/|$)/.test(pathname);

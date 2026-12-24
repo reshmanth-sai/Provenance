@@ -21,7 +21,7 @@ export default function Navbar() {
           <ThemeToggle />
           {!inApp && <Link href="/how-it-works" className="hidden md:inline-flex min-h-11 items-center px-3 text-soft hover:text-ink transition-colors">How it works</Link>}
           {!inApp && <Link href="/verify" className="hidden sm:inline-flex min-h-11 items-center px-3 text-soft hover:text-ink transition-colors">Check a degree</Link>}
-          {user && !inApp && <Link href={homeFor(user)} className={`${LINK} whitespace-nowrap`}>{user.role === "candidate" ? "Your degrees" : "Your work"}</Link>}
+          {user && !inApp && <Link href={homeFor(user)} className={`${LINK} whitespace-nowrap`}>{homeFor(user) === "/dashboard" ? "Your degrees" : "Your work"}</Link>}
           {!user && !inApp && (
             <>
               <Link href="/login" className={LINK}>Sign in</Link>

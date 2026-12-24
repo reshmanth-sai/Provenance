@@ -10,6 +10,7 @@ export interface User {
   role: "candidate" | "issuer_staff" | "platform_admin";
   emailVerified: boolean;
   needsPasskey: "setup" | "verify" | null;
+  hasKeys: boolean; // checks degrees from its own software
 }
 
 interface AuthContextType {

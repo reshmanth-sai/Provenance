@@ -33,9 +33,10 @@ export async function sessionResponse(session: Session, user: User) {
   // Staff and admins must finish with a passkey before any of their routes answer.
   const needsPasskey =
     user.role === "candidate" || passkey ? null : (await prisma.passkey.count({ where: { userId: user.id } })) ? "verify" : "setup";
+  const hasKeys = user.role === "candidate" && (await prisma.apiKey.count({ where: { userId: user.id } })) > 0;
   return {
     accessToken: jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.JWT_ACCESS_EXPIRY as any }),
-    user: { id: user.id, email: user.email, role: user.role, emailVerified: user.emailVerifiedAt !== null, needsPasskey },
+    user: { id: user.id, email: user.email, role: user.role, emailVerified: user.emailVerifiedAt !== null, needsPasskey, hasKeys },
   };
 }
 

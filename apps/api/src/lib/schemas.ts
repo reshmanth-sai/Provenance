@@ -99,6 +99,12 @@ export const selfUploadBody = z.object({ claimedIssuerName: text("claimedIssuerN
 const holderName = text("The graduate's name", 200);
 export const issueCredentialBody = z.object({ candidateEmail: email, holderName, ...credentialFields });
 
+export const keyBody = z.object({ name: text("A name for the key", 60) });
+export const checksBody = z.object({
+  degrees: z.array(z.string("Each degree must be a check page link or its ID").max(500, "Each degree must be a check page link or its ID"), "Send degrees as a list of links or IDs")
+    .min(1, "Send at least one degree").max(25, "Send at most 25 degrees at a time"),
+});
+
 export const MAX_ROWS = 500;
 export const issueManyBody = z.object({
   rows: z.array(z.unknown(), "The file has no rows").min(1, "The file has no rows").max(MAX_ROWS, `A file can have at most ${MAX_ROWS} rows. Split it into smaller files`),

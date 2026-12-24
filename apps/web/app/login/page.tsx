@@ -31,7 +31,7 @@ export default function LoginPage() {
   };
 
   return (
-    <AuthCard title={SIGN_IN} description="For graduates, institution staff and administrators. Checking a degree needs no account." error={error}>
+    <AuthCard title={SIGN_IN} description="For graduates, employers, institution staff and administrators. Checking a degree needs no account." error={error}>
       <form onSubmit={submit} className={s.form}>
         <Field id="email" label="Email"><input type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         <Field id="password" label="Password"><input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>

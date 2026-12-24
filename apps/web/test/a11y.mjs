@@ -26,16 +26,22 @@ const file = (line) => async (page) => {
   await page.locator("main ul strong, #dateOrder").first().waitFor();
 };
 
+const newKey = async (page) => {
+  await page.fill("#keyName", "Hiring system");
+  await page.getByRole("button", { name: "Create key" }).click();
+  await page.locator("code").first().waitFor();
+};
+
 // [address, what must be on screen before checking, a dialog to open]
 const VISITS = {
   public: [
-    ["/", "h1"], ["/login", "h1"], ["/register", "h1"], ["/register/institution", "h1"], ["/forgot-password", "h1"],
+    ["/", "h1"], ["/login", "h1"], ["/register", "h1"], ["/register/institution", "h1"], ["/register/employer", "h1"], ["/employers", "pre"], ["/forgot-password", "h1"],
     ["/verify-email", "h1"], [`/reset-password${TOKEN}`, "h1"], [`/accept-invite${TOKEN}`, "h1"],
     ["/verify", "h1"], ["/verify/example", "dl"], ["/verify/cred-clara-stanford-ms", "dl"], ["/verify/cred-alex-aws-revoked", "dl"],
     ["/verify/no-such-record", "h1"], ["/u/clara_o", "li"], ["/u/no-such-person", "h1"],
     ["/how-it-works", "main li"], ["/institutions", "main li"], ["/institutions?q=no-such-place", "h1"], ["/institutions/westmere-university", "dl"], ["/institutions/nobody", "h1"], ["/no-such-page", "h1"],
   ],
-  graduate: [["/dashboard", "main li"], ["/dashboard", "main li", more], ["/dashboard/upload", "form"], ["/dashboard/profile", "form"]],
+  graduate: [["/dashboard", "main li"], ["/dashboard", "main li", more], ["/dashboard/upload", "form"], ["/dashboard/profile", "form"], ["/keys", "form"], ["/keys", "form", newKey]],
   institution: [
     ["/issuer/queue", "main li"], ["/issuer/queue", "main li", more], ["/issuer/queue/req-clara-cloud-pending", "dl"],
     ["/issuer/queue/req-clara-cloud-pending", "dl", button("Yes, confirm it")],

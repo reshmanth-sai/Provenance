@@ -134,6 +134,7 @@
 
 .deep { background: var(--deep); color: var(--on-deep); --petrol: #9fd6dc; }
 .deep > * { align-items: center; }
+.deep .button { background: var(--on-deep); color: var(--deep); }
 .check { display: flex; gap: 8px; padding: 7px; border-radius: 5px; background: #fff; }
 .check input { flex: 1; min-width: 0; min-height: 50px; padding: 0 14px; border: 0; border-radius: 3px; background: none; color: #10181c; font-size: 17px; }
 .check input::placeholder { color: #5c6970; }

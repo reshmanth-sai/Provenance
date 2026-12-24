@@ -1,7 +1,8 @@
 import { Router, Request, Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { prisma } from "@provenance/db";
-import { proofFor, listCheckpoints, verifyChain } from "../services/checkpoints.js";
+import { listCheckpoints, verifyChain } from "../services/checkpoints.js";
+import { checkCredential } from "../services/check.js";
 import { isShortFormOf, matchesRecord } from "../services/holder.js";
 import { generateQrPng, generateQrSvg } from "../services/qr-generator.js";
 
@@ -247,96 +248,12 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
   const { credentialId } = req.params;
 
   try {
-    const credential = await prisma.credential.findUnique({
-      where: { id: credentialId },
-      include: { issuer: true, candidate: { select: { profile: { select: { showName: true } } } } },
-    });
-
-    if (!credential) {
+    const answer = await checkCredential(credentialId);
+    if (!answer) {
       res.status(404).json({ error: "Credential not found" });
       return;
     }
-
-    const baseResponse = {
-      credential: {
-        type: credential.credentialType,
-        title: credential.credentialTitle,
-        institution: credential.issuer ? credential.issuer.name : null,
-        institutionId: credential.issuer?.status === "approved" ? credential.issuer.id : null, // its page in the directory
-        domain: credential.issuer?.domainVerifiedAt ? credential.issuer.domain : null,
-        year: credential.issueDate ? credential.issueDate.getUTCFullYear() : null,
-        // Filled in below, only for a name an institution recorded and the graduate chose to show.
-        name: null as string | null,
-      },
-    };
-
-    // Non-chain states (unverified, pending, rejected)
-    if (credential.status === "unverified" || credential.status === "pending" || credential.status === "rejected") {
-      res.status(200).json({
-        ...baseResponse,
-        verification: {
-          status: credential.status,
-          issuerVerified: false,
-        },
-        integrity: null,
-      });
-      return;
-    }
-
-    // Verified or Revoked states (have chain entries); an issuer that is not approved vouches for nothing
-    if (!credential.issuerId || credential.issuer?.status !== "approved") {
-      res.status(200).json({
-        ...baseResponse,
-        verification: {
-          status: credential.status,
-          issuerVerified: false,
-        },
-        integrity: null,
-      });
-      return;
-    }
-
-    // 1. Audit the full issuer chain
-    const auditResult = await verifyChain(credential.issuerId);
-
-    // 2. This credential's own events; seq is its position in the issuer's chain
-    const ownEvents = await prisma.credentialEvent.findMany({
-      where: { issuerId: credential.issuerId, credentialId: credential.id },
-      orderBy: { seq: "asc" },
-      select: { id: true, eventType: true, seq: true, contentHash: true, hashVersion: true, canonicalData: true },
-    });
-    const auditById = new Map(auditResult.events.map((e) => [e.id, e.result]));
-    const credentialEvents = ownEvents.map((evt) => ({
-      eventType: evt.eventType,
-      position: evt.seq,
-      result: auditById.get(evt.id) ?? "modified",
-    }));
-
-    const thisCredentialChainValid =
-      auditResult.chainValid &&
-      credentialEvents.every((e) => e.result === "valid") &&
-      matchesRecord(credential, ownEvents);
-    if (thisCredentialChainValid && credential.candidate.profile?.showName) baseResponse.credential.name = credential.holderName;
-
-    res.status(200).json({
-      ...baseResponse,
-      verification: {
-        status: credential.status,
-        issuerVerified: credential.status === "verified",
-        revoked: credential.status === "revoked",
-      },
-      integrity: {
-        algorithm: "SHA-256",
-        chainValid: thisCredentialChainValid,
-        // Version 1 hashes cover only the credential's own data, so publishing one would let people test guesses.
-        fingerprint: ownEvents[0]?.hashVersion > 1 ? ownEvents[0].contentHash : null,
-        events: credentialEvents,
-        entriesInRecord: auditResult.entries.length,
-        // For the visitor's browser, which redoes these checks. The salt goes only with a name that is shown.
-        proof: thisCredentialChainValid ? await proofFor(credential.issuerId, ownEvents.map((e) => e.seq), auditResult.entries) : null,
-        nameSalt: baseResponse.credential.name ? credential.holderSalt : null,
-      },
-    });
+    res.status(200).json(answer);
   } catch (error) {
     log.error("Error verifying credential:", error);
     res.status(500).json({ error: "Failed to verify credential" });

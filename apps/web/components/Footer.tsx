@@ -6,6 +6,7 @@ const LINKS = [
   ["/institutions", "Institutions"],
   ["/register", "For graduates"],
   ["/register/institution", "For institutions"],
+  ["/employers", "For employers"],
   ["/login", "Sign in"],
 ];
 

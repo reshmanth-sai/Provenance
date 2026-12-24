@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AuthCard from "../../../components/AuthCard";
-import { s } from "../../../components/register";
+import { CopyRow, s } from "../../../components/register";
 import { useAuth } from "../../../context/AuthContext";
 
 interface DomainProof {
@@ -12,27 +12,6 @@ interface DomainProof {
   status: "pending" | "approved" | "rejected";
   verifiedAt: string | null;
   record: { name: string; value: string };
-}
-
-function CopyRow({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-    } catch {
-      // No clipboard access: the value is selectable on screen.
-    }
-  };
-  return (
-    <div className={s.field}>
-      <dt>{label}</dt>
-      <dd className={s.copy}>
-        <code>{value}</code>
-        <button type="button" onClick={copy} aria-label={`${copied ? "Copied" : "Copy"} ${label.toLowerCase()}`} className={s.link}>{copied ? "Copied" : "Copy"}</button>
-      </dd>
-    </div>
-  );
 }
 
 export default function IssuerDomainPage() {

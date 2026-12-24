@@ -6,9 +6,11 @@ import authRoutes from "./routes/auth.js";
 import candidateRoutes from "./routes/candidate.js";
 import documentRoutes from "./routes/documents.js";
 import issuerRoutes from "./routes/issuer.js";
+import keyRoutes from "./routes/keys.js";
 import passkeyRoutes from "./routes/passkeys.js";
 import publicRoutes from "./routes/public.js";
 import teamRoutes from "./routes/team.js";
+import v1Routes, { requireKey } from "./routes/v1.js";
 
 /** Where each router is mounted. index.ts mounts from this list too, so the docs cannot disagree with it. */
 export const MOUNTS: Array<[string, Router]> = [
@@ -17,6 +19,8 @@ export const MOUNTS: Array<[string, Router]> = [
   ["/documents", documentRoutes],
   ["/admin", adminRoutes],
   ["/issuer", issuerRoutes],
+  ["/keys", keyRoutes],
+  ["/v1", v1Routes],
   ["/", publicRoutes],
 ];
 const NESTED = new Map<unknown, string>([[passkeyRoutes, "/passkeys"], [teamRoutes, "/team"]]);
@@ -77,6 +81,10 @@ const SUMMARIES: Record<string, string> = {
   "POST /issuer/credentials/{id}/revoke": "Revoke a credential",
   "GET /issuer/chain-audit": "Your hash chain, entry by entry",
   "GET /issuer/chain/verify": "Check that your hash chain is intact",
+  "GET /keys": "Your keys for checking degrees from other software",
+  "POST /keys": "Create a key. The answer is the only time it is shown",
+  "DELETE /keys/{id}": "Remove a key. It stops working at once",
+  "POST /v1/checks": "Check up to 25 degrees by check page link or ID, with a key instead of signing in",
   "GET /u/{username}": "A candidate's public profile",
   "GET /institutions": "Approved institutions by name, 50 at a time. `q` searches names and proved web addresses, `page` starts at 1",
   "GET /institutions/{issuerId}": "One approved institution: its proved web address, public key, latest summary, and whether its record is intact",
@@ -87,7 +95,7 @@ const SUMMARIES: Record<string, string> = {
   "GET /verify/{credentialId}/qr": "QR code for a credential's verify page",
 };
 
-interface Operation { method: string; path: string; roles: string[] | null; signedIn: boolean; body?: z.ZodType }
+interface Operation { method: string; path: string; roles: string[] | null; signedIn: boolean; withKey?: boolean; body?: z.ZodType }
 
 /** Reads the routes, their role guards and their body schemas from the routers themselves. */
 export function listOperations(): Operation[] {
@@ -110,7 +118,7 @@ export function listOperations(): Operation[] {
       }
       const path = (prefix + layer.route.path).replace(/\/{2,}/g, "/").replace(/(.)\/$/, "$1").replace(/:(\w+)/g, "{$1}");
       const body = handlers.find((h) => h.bodySchema)?.bodySchema;
-      for (const method of Object.keys(layer.route.methods)) found.push({ method: method.toUpperCase(), path, ...own, body });
+      for (const method of Object.keys(layer.route.methods)) found.push({ method: method.toUpperCase(), path, ...own, body, ...(handlers.includes(requireKey) && { signedIn: true, withKey: true }) });
     }
   };
   for (const [path, router] of MOUNTS) walk(router, path === "/" ? "" : path, { roles: null, signedIn: false });
@@ -135,7 +143,7 @@ export function openApiDocument() {
       summary: summaryFor(op),
       tags: [op.path.split("/")[1]],
       ...(op.roles && { description: `Only for: ${op.roles.join(", ")}.` }),
-      ...(op.signedIn && { security: [{ accessToken: [] }] }),
+      ...(op.signedIn && { security: [op.withKey ? { key: [] } : { accessToken: [] }] }),
       parameters: [...op.path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({ name, in: "path", required: true, schema: { type: "string" } })),
       ...(content && { requestBody: { required: true, content } }),
       responses: {
@@ -149,7 +157,7 @@ export function openApiDocument() {
     info: { title: "Provenance API", version: "0.1.0", description: "Request bodies are exact. Response bodies are not described yet." },
     paths,
     components: {
-      securitySchemes: { accessToken: { type: "http", scheme: "bearer", bearerFormat: "JWT" } },
+      securitySchemes: { accessToken: { type: "http", scheme: "bearer", bearerFormat: "JWT" }, key: { type: "http", scheme: "bearer", description: "A key that starts with prov_" } },
       schemas: { Error: { type: "object", required: ["error"], properties: { error: { type: "string" }, code: { type: "string" } } } },
     },
   };

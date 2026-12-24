@@ -3,7 +3,7 @@
 import React, { useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BookOpen, Ellipsis, FilePlus, GraduationCap, Inbox, KeyRound, Landmark, LayoutDashboard, ScrollText, Stamp, UserRound, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, Braces, Ellipsis, FilePlus, GraduationCap, Inbox, KeyRound, Landmark, LayoutDashboard, ScrollText, Stamp, UserRound, Users, type LucideIcon } from "lucide-react";
 import { useAuth, type User } from "../context/AuthContext";
 import s from "./app-nav.module.css";
 
@@ -31,6 +31,7 @@ const LINKS: Record<User["role"], Array<[href: string, label: string, icon: Luci
     ["/security", "Security", KeyRound],
   ],
 };
+const KEYS: (typeof LINKS)["candidate"] = [["/keys", "Keys", Braces]];
 const ROLES: Record<User["role"], string> = { candidate: "Graduate", issuer_staff: "Institution staff", platform_admin: "Administrator" };
 
 /** The signed-in menu: a column on the left of a wide screen, a tab bar within thumb's reach on a phone. */
@@ -41,7 +42,9 @@ export default function AppNav() {
   const more = useRef<HTMLDialogElement>(null);
   if (!user) return null;
 
-  const links = user.needsPasskey ? [] : LINKS[user.role];
+  // Graduates never need the keys page, so only accounts that use it see it in the menu.
+  const employer = user.role === "candidate" && (user.hasKeys || pathname === "/keys");
+  const links = user.needsPasskey ? [] : employer ? [...KEYS, ...LINKS.candidate] : LINKS[user.role];
   // A request being reviewed still belongs to Requests; /dashboard and /admin have their own sub-pages in the menu.
   const current = (href: string) => (pathname === href || (["/issuer/queue", "/issuer/issue"].includes(href) && pathname.startsWith(`${href}/`)) ? "page" : undefined);
   const rest = links.slice(TABS);
@@ -51,7 +54,7 @@ export default function AppNav() {
   };
   const account = (
     <div className={s.account}>
-      <p>{user.email}<span>{ROLES[user.role]}</span></p>
+      <p>{user.email}<span>{employer ? "Employer" : ROLES[user.role]}</span></p>
       <button type="button" onClick={signOut}>Sign out</button>
     </div>
   );
