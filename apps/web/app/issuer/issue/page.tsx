@@ -63,7 +63,8 @@ export default function DirectIssuePage() {
   }
 
   return (
-    <Page title="Issue a degree" lede="For someone you already know has earned it. It goes straight onto your record as confirmed." narrow>
+    <Page title="Issue a degree" lede="For someone you already know has earned it. It goes straight onto your record as confirmed." narrow
+      actions={<Link href="/issuer/issue/many" className={s.plain}>Issue from a file</Link>}>
       <form onSubmit={issue} className={s.form}>
         <Field id="candidateEmail" label="Graduate’s email" hint="If they have no confirmed account yet, we email them a link to claim it.">
           <input type="email" required autoComplete="off" value={form.email} onChange={set("email")} />

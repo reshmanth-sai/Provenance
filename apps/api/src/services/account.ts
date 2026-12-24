@@ -53,12 +53,12 @@ export async function sendPasswordResetEmail(user: { id: string; email: string }
 }
 
 /** Tells someone an institution issued them a credential and lets them claim the account by setting a password. */
-export async function sendClaimEmail(user: { id: string; email: string }, institution: string, title: string): Promise<void> {
+export async function sendClaimEmail(user: { id: string; email: string }, institution: string, titles: string[]): Promise<void> {
   const link = await createLink(user.id, "reset_password", "/reset-password", 7 * 24 * HOUR);
   sendMail({
     to: user.email,
-    subject: `${institution} issued you a credential`,
-    text: `${institution} issued you "${title}" on Provenance.\n\nSet a password to claim your account:\n\n${link}\n\nThe link works once and expires in 7 days. After that, use "Forgot password" with this email address.`,
+    subject: `${institution} issued you ${titles.length === 1 ? "a credential" : `${titles.length} credentials`}`,
+    text: `${institution} issued you ${titles.map((t) => `"${t}"`).join(", ")} on Provenance.\n\nSet a password to claim your account:\n\n${link}\n\nThe link works once and expires in 7 days. After that, use "Forgot password" with this email address.`,
   });
 }
 

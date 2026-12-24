@@ -55,6 +55,7 @@ app.use(["/auth/refresh", "/auth/logout"], (req: Request, res: Response, next) =
 });
 
 app.use(cookieParser());
+app.use("/issuer/credentials/bulk", express.json({ limit: "1mb" })); // a file of 500 rows is over the usual 100 kB
 app.use(express.json());
 // Express 5 leaves req.body undefined when nothing was sent; routes destructure it to validate.
 app.use((req, _res, next) => {

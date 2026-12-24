@@ -11,7 +11,7 @@ export interface Mail {
 /** Mail "sent" while NODE_ENV=test, so tests can follow the links. */
 export const testOutbox: Mail[] = [];
 
-const transport = env.SMTP_URL === "console" ? null : nodemailer.createTransport(env.SMTP_URL);
+const transport = env.SMTP_URL === "console" ? null : nodemailer.createTransport({ url: env.SMTP_URL, pool: true }); // a file of degrees sends hundreds, over a few shared connections
 
 /**
  * Sends in the background: a slow or broken mail server must not fail or slow the request,

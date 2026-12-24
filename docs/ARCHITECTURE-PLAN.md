@@ -429,9 +429,10 @@ Estimates assume one developer working with AI help, and are rough.
 **Done when:** a credential downloaded today can be verified by an independent tool with Provenance switched off; revoking shows up for verifiers within one cache period.
 
 ### Phase 4: growth features (3–4 weeks)
-- [ ] **Issuing at scale:** bulk CSV issuance and templates.
+- [x] **Issuing at scale:** an institution issues up to 500 degrees from one CSV file at `/issuer/issue/many`. It sees every line first, a file with any problem records nothing, and lines already on the record are left out, so sending a file twice is safe. The template is an empty CSV. Saved degree templates were left out, because the file already carries the title and date.
 - [ ] **For employers:** the "Verify anything" flow, plus the verification API with webhooks and API keys.
-- [ ] **Sharing:** LinkedIn button and Apple / Google Wallet passes.
+- [x] **LinkedIn:** each confirmed degree has "Add to LinkedIn", which opens LinkedIn's own form with the title, institution, date and check page filled in.
+- [ ] **Wallet passes** for Apple and Google. Need developer accounts with both.
 - [ ] **Connectors:** Credly, Accredible, and DigiLocker / NAD if India is the target.
 - [ ] **Institution dashboard and privacy centre.**
 - [ ] **AI form pre-fill.**

@@ -73,6 +73,7 @@ const SUMMARIES: Record<string, string> = {
   "POST /issuer/verification-requests/{id}/reject": "Refuse the request with a reason",
   "GET /issuer/credentials": "Credentials linked to your institution",
   "POST /issuer/credentials": "Issue a credential to an email address",
+  "POST /issuer/credentials/bulk": "Issue up to 500 credentials, or none if any row has a problem. With check, only report",
   "POST /issuer/credentials/{id}/revoke": "Revoke a credential",
   "GET /issuer/chain-audit": "Your hash chain, entry by entry",
   "GET /issuer/chain/verify": "Check that your hash chain is intact",

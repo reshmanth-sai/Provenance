@@ -43,7 +43,7 @@ export default function AppNav() {
 
   const links = user.needsPasskey ? [] : LINKS[user.role];
   // A request being reviewed still belongs to Requests; /dashboard and /admin have their own sub-pages in the menu.
-  const current = (href: string) => (pathname === href || (href === "/issuer/queue" && pathname.startsWith(`${href}/`)) ? "page" : undefined);
+  const current = (href: string) => (pathname === href || (["/issuer/queue", "/issuer/issue"].includes(href) && pathname.startsWith(`${href}/`)) ? "page" : undefined);
   const rest = links.slice(TABS);
   const signOut = () => {
     more.current?.close();

@@ -150,7 +150,7 @@ async function login(email: string, password = PASSWORD) {
 
 /** The token in the newest email to an address. Some mail is sent after the response, so wait briefly. */
 async function linkToken(to: string): Promise<string> {
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 500; i++) {
     const found = outbox.findLast((m) => m.to === to);
     if (found) {
       outbox.splice(outbox.indexOf(found), 1);
@@ -278,6 +278,77 @@ async function checked(token: string, id: string) {
 
 const issue = (token: string, candidateEmail: string, title = "MSc", holderName = "Asha Rao") =>
   call("POST", "/issuer/credentials", { candidateEmail, holderName, credentialType: "Degree", credentialTitle: title }, { token });
+
+const line = (candidateEmail: string, extra: Record<string, unknown> = {}) =>
+  ({ candidateEmail, holderName: "Asha Rao", credentialType: "degree", credentialTitle: "BSc in Physics", issueDate: "2026-06-30", ...extra });
+
+test("a file of degrees is recorded whole, and sending it again adds nothing", async () => {
+  const uni = await institution("bulk");
+  const send = (rows: unknown[], check = false) => call("POST", "/issuer/credentials/bulk", { rows, check }, { token: uni.token });
+  const entries = () => db.prisma.credentialEvent.count({ where: { issuerId: uni.id } });
+  const known = await candidate("bulkknown");
+  const squatted = await candidate("bulksquat", { verified: false });
+  const fresh = mail("bulknew");
+  const rows = [line(known.email), line(squatted.email), line(fresh), line(fresh.toUpperCase(), { credentialTitle: "MSc in Physics", certificateNumber: "007" })];
+
+  assert.deepEqual((await send(rows, true)).json, { ready: [0, 1, 2, 3], recorded: [], problems: [] });
+  assert.equal(await entries(), 0, "a check records nothing");
+
+  const [first, second] = await Promise.all([send(rows), send(rows)]);
+  assert.deepEqual([first.status, second.status], [201, 201]);
+  assert.equal(first.json.issued.length + second.json.issued.length, 4, "the same file sent twice at once is recorded once");
+  assert.equal(await entries(), 4);
+  assert.equal((await call("GET", "/issuer/chain/verify", undefined, { token: uni.token })).json.chainValid, true);
+  const issued = [...first.json.issued, ...second.json.issued];
+  const page = (await call("GET", `/verify/${issued[3].id}`)).json;
+  assert.deepEqual([page.verification.status, page.credential.title, page.integrity.fingerprint], ["verified", "MSc in Physics", issued[3].contentHash]);
+
+  // One email, whose link still works, for someone with two degrees.
+  const token = await linkToken(fresh);
+  assert.equal((await call("POST", "/auth/reset-password", { token, password: PASSWORD })).status, 200);
+  assert.equal(outbox.filter((m) => m.to === fresh).length, 0);
+  const mine = (await call("GET", "/candidate/credentials", undefined, { token: (await login(fresh)).token })).json.credentials;
+  assert.equal(mine.length, 2);
+  assert.equal((await login(squatted.email)).status, 401, "whoever registered the address first is locked out");
+  assert.equal((await login(known.email)).status, 200);
+
+  const later = await send([...rows, line(mail("bulklate"))]);
+  assert.deepEqual([later.status, later.json.recorded, later.json.issued.length], [201, [0, 1, 2, 3], 1]);
+});
+
+test("one bad row in a file stops all of it", async () => {
+  const uni = await institution("bulkbad");
+  const send = (rows: unknown[], check = false) => call("POST", "/issuer/credentials/bulk", { rows, check }, { token: uni.token });
+  const [recorded, withdrawn] = (await send([line(mail("bad1")), line(mail("bad2"))])).json.issued;
+  assert.ok(recorded);
+  await call("POST", `/issuer/credentials/${withdrawn.id}/revoke`, {}, { token: uni.token });
+  const rows = [
+    line(mail("bad3")), line("nobody"), line(mail("bad4"), { holderName: "Jos?" }), line(mail("bad5"), { issueDate: "2026-02-30" }),
+    line(mail("bad6"), { credentialType: "medal" }), line(mail("bad7"), { certificateNumber: "1.23E+11" }), line(uni.email), line(mail("bad3")),
+    line(mail("bad1"), { holderName: "Asha Rao Iyer" }), line(mail("bad2")), "text",
+  ];
+  const checked = await send(rows, true);
+  assert.deepEqual([checked.json.ready, checked.json.recorded], [[0], []]);
+  assert.deepEqual([...new Set(checked.json.problems.map((p: { row: number }) => p.row))], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal((await send(rows)).status, 409);
+  assert.equal((await send([line(mail("bad3")), line(uni.email)])).status, 409);
+  assert.equal(await db.prisma.credentialEvent.count({ where: { issuerId: uni.id } }), 3);
+  assert.equal(await db.prisma.user.count({ where: { email: mail("bad3") } }), 0, "no account is left behind");
+  assert.equal((await send([])).status, 400);
+  assert.equal((await send(Array(501).fill(line(mail("bad3"))))).status, 400);
+  assert.equal((await call("POST", "/issuer/credentials/bulk", { rows: [line(mail("bad3"))] }, { token: (await candidate("bulkcand")).token })).status, 403);
+});
+
+test("500 degrees go in at once", async () => {
+  const uni = await institution("bulkfull");
+  const rows = Array.from({ length: 500 }, (_, i) => line(mail(`full${i}`), { holderName: "Ñ".repeat(60), credentialTitle: `${"Physics ".repeat(12)}${i}` }));
+  const started = Date.now();
+  const { status, json } = await call("POST", "/issuer/credentials/bulk", { rows }, { token: uni.token });
+  assert.deepEqual([status, json.issued?.length], [201, 500]);
+  console.log(`500 degrees recorded in ${Date.now() - started} ms`);
+  assert.equal((await call("GET", "/issuer/chain/verify", undefined, { token: uni.token })).json.chainValid, true);
+  await linkToken(mail("full499")); // the last email goes out too
+});
 
 test("bad input is a 400, never a 500", async () => {
   for (const route of ["login", "register", "register-institution", "verify-email", "forgot-password", "reset-password"]) {

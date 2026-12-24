@@ -1,20 +1,21 @@
-import crypto from "crypto";
 import { Router, Request, Response } from "express";
-import { prisma, hashPassword, type Issuer } from "@provenance/db";
+import { prisma, type Issuer } from "@provenance/db";
 import { authenticateToken, requireRole, requireApprovedIssuer } from "../middleware/auth.js";
 import { HttpError, sendError, validateBody } from "../lib/http.js";
-import { approveBody, issueCredentialBody, rejectBody, revokeBody } from "../lib/schemas.js";
-import { sendClaimEmail } from "../services/account.js";
+import { approveBody, issueCredentialBody, issueManyBody, issueManyRow, rejectBody, revokeBody } from "../lib/schemas.js";
 import { tellGraduate } from "../services/notify.js";
 import { verifyChain } from "../services/checkpoints.js";
 import { appendChainEvent } from "../services/hash-chain.js";
 import { recordName } from "../services/holder.js";
+import { inspect, issueFile, issueOne, type Degree, type Report } from "../services/issuing.js";
 import teamRoutes from "./team.js";
 import { domainRecord, hasDomainRecord } from "../services/domain-proof.js";
 import { getObject } from "../services/file-storage.js";
 import { log } from "../lib/log.js";
 
 const router = Router();
+
+const REFUSED = "Some rows changed or need fixing, so nothing was recorded. Choose the file again.";
 
 /** A document attached to one of the caller's own verification requests. */
 async function requestDocument(req: Request) {
@@ -332,76 +333,8 @@ router.post("/verification-requests/:id/reject", validateBody(rejectBody), async
  * Issues a new credential directly from the institution, appending an 'issued' chain event.
  */
 router.post("/credentials", validateBody(issueCredentialBody), async (req: Request, res: Response): Promise<void> => {
-  const { candidateEmail: cleanEmail, credentialType, credentialTitle, certificateNumber, holderName } = req.body;
-  const holder = recordName(holderName);
-  const parsedIssueDate: Date = req.body.issueDate ?? new Date();
-  const issuerId = req.issuer!.id;
-  const actorUserId = req.user!.id;
-
   try {
-    const placeholderHash = await hashPassword(crypto.randomUUID());
-
-    const { candidate, credential, chainEvent } = await prisma.$transaction(async (tx) => {
-      // Find the candidate, or provision one, inside the same transaction so a failure leaves no orphan account.
-      let candidate = await tx.user.findUnique({ where: { email: cleanEmail } });
-      if (candidate && candidate.role !== "candidate") {
-        throw new HttpError(409, "That email belongs to a staff or admin account, not a candidate");
-      }
-      if (!candidate) {
-        candidate = await tx.user.create({
-          data: { email: cleanEmail, passwordHash: placeholderHash, role: "candidate" },
-        });
-        await tx.candidateProfile.create({
-          data: {
-            userId: candidate.id,
-            publicUsername: `candidate_${candidate.id.substring(0, 8)}`,
-            name: holderName,
-          },
-        });
-      } else if (!candidate.emailVerifiedAt) {
-        // Whoever registered this address never proved they own it. Lock them out, so only the
-        // person who receives the claim email can open the account.
-        await tx.user.update({ where: { id: candidate.id }, data: { passwordHash: placeholderHash } });
-        await tx.session.deleteMany({ where: { userId: candidate.id } });
-        await tx.emailToken.deleteMany({ where: { userId: candidate.id } });
-        await tx.pushDevice.deleteMany({ where: { userId: candidate.id } });
-        // Showing the name is the owner's choice, not the choice of whoever registered first.
-        await tx.candidateProfile.updateMany({ where: { userId: candidate.id }, data: { showName: false } });
-      }
-
-      const credential = await tx.credential.create({
-        data: {
-          candidateId: candidate.id,
-          issuerId,
-          source: "issuer_issued",
-          status: "verified",
-          credentialType,
-          credentialTitle,
-          issueDate: parsedIssueDate,
-          certificateNumber,
-          ...holder.row,
-        },
-      });
-      const chainEvent = await appendChainEvent(tx, issuerId, credential.id, "issued", {
-        credentialId: credential.id,
-        issuerId,
-        candidateId: candidate.id,
-        holderHash: holder.holderHash,
-        credentialType: credential.credentialType,
-        credentialTitle: credential.credentialTitle,
-        issueDate: parsedIssueDate.toISOString(),
-        certificateNumber: credential.certificateNumber,
-        source: "issuer_issued",
-        issuedAt: new Date().toISOString(),
-        issuedBy: actorUserId,
-      }, actorUserId);
-      return { candidate, credential, chainEvent };
-    });
-    if (!candidate.emailVerifiedAt) {
-      // The credential is already on the chain, so a mail problem must not report failure.
-      await sendClaimEmail(candidate, req.issuer!.name, credentialTitle).catch((e) => log.error("Claim email error:", e));
-    } else tellGraduate(candidate.id, "issued", req.issuer!.name, credential);
-
+    const { credential, chainEvent } = await issueOne(req.issuer!, req.user!.id, { ...req.body, issueDate: req.body.issueDate ?? new Date() });
     res.status(201).json({
       message: "Credential directly issued and committed to hash chain",
       credential,
@@ -409,6 +342,39 @@ router.post("/credentials", validateBody(issueCredentialBody), async (req: Reque
     });
   } catch (error) {
     sendError(res, error, "Failed to directly issue credential");
+  }
+});
+
+/**
+ * POST /issuer/credentials/bulk
+ * Issues a whole file, or nothing if any row has a problem. With `check`, only reports what would happen.
+ * Rows already on the record are left out, so sending the same file again is safe.
+ */
+router.post("/credentials/bulk", validateBody(issueManyBody), async (req: Request, res: Response): Promise<void> => {
+  const issuer = req.issuer!;
+  const unreadable: Report["problems"] = [];
+  const rows: Array<{ row: number; degree: Degree }> = [];
+  (req.body.rows as unknown[]).forEach((value, row) => {
+    const parsed = issueManyRow.safeParse(value);
+    if (parsed.success) rows.push({ row, degree: parsed.data });
+    else unreadable.push(...parsed.error.issues.map(({ message }) => ({ row, message })));
+  });
+
+  try {
+    if (req.body.check || unreadable.length > 0) {
+      const { ready, recorded, problems } = await inspect(prisma, issuer.id, rows);
+      const report = { ready, recorded, problems: [...unreadable, ...problems].sort((a, b) => a.row - b.row) };
+      res.status(req.body.check ? 200 : 409).json(req.body.check ? report : { ...report, error: REFUSED });
+      return;
+    }
+    const { report, issued } = await issueFile(issuer, req.user!.id, rows);
+    if (report.problems.length > 0) {
+      res.status(409).json({ ...report, error: REFUSED });
+      return;
+    }
+    res.status(201).json({ recorded: report.recorded, issued: issued.map((i) => ({ id: i.credential.id, contentHash: i.chainEvent.contentHash })) });
+  } catch (error) {
+    sendError(res, error, "Failed to issue these credentials. Nothing was recorded.");
   }
 });
 

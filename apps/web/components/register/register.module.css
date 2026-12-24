@@ -86,6 +86,8 @@
 .facts > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 4px 16px; padding: 13px 0; border-bottom: 1px solid var(--rule); }
 .facts dt { color: var(--soft); }
 .facts dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.facts .meaning { font-weight: 400; }
+.after { margin-top: 24px; }
 .facts dd a { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 
 .dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 28px; overflow: auto; color: var(--ink); background: var(--paper); border: 1px solid var(--foil); border-radius: 3px; box-shadow: 0 24px 70px rgb(4 18 24 / 0.32); font-size: 17px; line-height: 1.5; opacity: 1; transform: none; transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
@@ -113,6 +115,7 @@
 .sheets[data-zoomed="true"] img { width: 250%; max-width: none; }
 .blank { display: grid; place-items: center; min-height: 300px; padding: 24px; text-align: center; background: var(--tint); border: 1px solid var(--rule); color: var(--soft); }
 .frame { width: 100%; min-height: 560px; border: 1px solid var(--rule); }
+.seals { display: flex; flex-wrap: wrap; gap: 14px 20px; margin-bottom: 32px; }
 .sealed { margin: 0 0 28px; }
 .sealed canvas { width: min(300px, 74vw); margin-left: -10px; }
 

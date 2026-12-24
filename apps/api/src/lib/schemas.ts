@@ -98,6 +98,21 @@ export const pushBody = z.object({
 export const selfUploadBody = z.object({ claimedIssuerName: text("claimedIssuerName", 200), ...credentialFields });
 const holderName = text("The graduate's name", 200);
 export const issueCredentialBody = z.object({ candidateEmail: email, holderName, ...credentialFields });
+
+export const MAX_ROWS = 500;
+export const issueManyBody = z.object({
+  rows: z.array(z.unknown(), "The file has no rows").min(1, "The file has no rows").max(MAX_ROWS, `A file can have at most ${MAX_ROWS} rows. Split it into smaller files`),
+  check: z.boolean("check must be true or false").default(false),
+});
+/** Stricter than the single form: nobody reads every row, spreadsheets damage values, and entries can't be edited. */
+export const issueManyRow = z.object({
+  candidateEmail: email,
+  holderName: text("The name", 200).refine((v) => !/[?\uFFFD]/.test(v), "The name has a “?” in it, which usually means its letters were lost. Save the file as CSV UTF-8"),
+  credentialType: z.enum(["degree", "certificate", "transcript", "license"], "The kind must be degree, certificate, transcript or licence"),
+  credentialTitle: text("The title", 300).refine((v) => !v.includes("\uFFFD"), "Some letters in the title were lost. Save the file as CSV UTF-8"),
+  issueDate: z.iso.date("The date must be a real date, like 2026-06-30").refine((v) => v >= "1900", "The date is before 1900").transform((v) => new Date(v)),
+  certificateNumber: optionalText("The certificate number", 200).refine((v) => !v || !/^\d(\.\d+)?E\+\d+$/i.test(v), "The spreadsheet shortened this certificate number. Format that column as text"),
+});
 export const approveBody = z.object({ holderName });
 export const rejectBody = z.object({ rejectionReason: text("A rejection reason", 1000) });
 export const revokeBody = z.object({ reason: optionalText("Reason", 1000) });

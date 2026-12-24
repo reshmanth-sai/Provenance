@@ -20,6 +20,12 @@ const more = async (page) => {
   if (page.viewportSize().width < 1024) await button("More")(page);
 };
 
+/** Chooses a CSV and waits for the answer about its lines. */
+const file = (line) => async (page) => {
+  await page.locator("#degreesFile").setInputFiles({ name: "class.csv", mimeType: "text/csv", buffer: Buffer.from(`Email,Name,Title,Kind,Date,Certificate number\n${line}`) });
+  await page.locator("main ul strong, #dateOrder").first().waitFor();
+};
+
 // [address, what must be on screen before checking, a dialog to open]
 const VISITS = {
   public: [
@@ -35,7 +41,7 @@ const VISITS = {
     ["/issuer/queue/req-clara-cloud-pending", "dl", button("Yes, confirm it")],
     ["/issuer/queue/req-clara-cloud-pending", "dl", button("Turn it down")],
     ["/issuer/credentials", "main li"], ["/issuer/credentials", "main li", button(/^Withdraw/)],
-    ["/issuer/issue", "form"], ["/issuer/chain", "main li"], ["/issuer/team", "main li"], ["/issuer/domain", "h1"], ["/security", "main li"],
+    ["/issuer/issue", "form"], ["/issuer/issue/many", "dl"], ["/issuer/issue/many", "dl", file("a@b.edu,Asha Rao,BSc,,2026-06-30,7")], ["/issuer/issue/many", "dl", file("nobody,Asha Rao,BSc,medal,2026-06-31,7")], ["/issuer/issue/many", "dl", file("a@b.edu,Asha Rao,BSc,,01/02/2026,7")], ["/issuer/chain", "main li"], ["/issuer/team", "main li"], ["/issuer/domain", "h1"], ["/security", "main li"],
   ],
   admin: [["/admin", "h1"], ["/admin/institutions", "main li"], ["/admin/users", "main li"], ["/admin/audit-log", "main li"]],
 };

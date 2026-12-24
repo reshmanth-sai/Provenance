@@ -36,10 +36,10 @@ async function push(userId: string, { subject, short, path }: News, tag: string)
 }
 
 /**
- * Tells a graduate about a decision that is already recorded, so it never throws and nobody waits for it.
+ * Tells a graduate about a decision that is already recorded, so it never throws and no request waits for it.
  * A phone shows these on its lock screen, so a refusal only says that there is an answer.
  */
-export function tellGraduate(userId: string, what: "confirmed" | "issued" | "refused" | "withdrawn", institution: string, credential: { id: string; credentialTitle: string }, reason?: string): void {
+export function tellGraduate(userId: string, what: "confirmed" | "issued" | "refused" | "withdrawn", institution: string, credential: { id: string; credentialTitle: string }, reason?: string): Promise<void> {
   const title = credential.credentialTitle;
   const check = `/verify/${credential.id}`;
   const news: News = {
@@ -49,7 +49,7 @@ export function tellGraduate(userId: string, what: "confirmed" | "issued" | "ref
     withdrawn: { subject: `${institution} changed one of your credentials`, short: "Open Provenance to see what changed.", path: "/dashboard", text: `${institution} withdrew "${title}". Anyone who checks it will now see that. Contact them if you did not expect this. Your credentials:` },
   }[what];
 
-  void (async () => {
+  return (async () => {
     const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
     if (!user.emailVerifiedAt) return; // may be someone else's address
     sendMail({ to: user.email, subject: news.subject, text: `${news.text}\n\n${site}${news.path}` });

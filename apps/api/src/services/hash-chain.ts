@@ -94,20 +94,21 @@ export function computeEntryHash(entry: HashableEntry): string {
   return sha256(`provenance-chain\n${header}\n${data}`);
 }
 
+/** Serialize writers per issuer so two appends can never read the same tip (64-bit lock key). Held until the transaction ends. */
+export const lockChain = (tx: TxClient, issuerId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${issuerId}, 0))`;
+
 /**
- * Appends an event to an issuer's chain. Must run inside the caller's transaction so the
- * event and the status change it records commit together or not at all.
+ * Appends events to an issuer's chain, in order. Must run inside the caller's transaction so the
+ * events and the status changes they record commit together or not at all.
  */
-export async function appendChainEvent(
+export async function appendChainEvents(
   tx: TxClient,
   issuerId: string,
-  credentialId: string,
   eventType: ChainEventType,
-  canonicalData: object,
+  entries: Array<{ credentialId: string; canonicalData: object }>,
   actorUserId: string
 ) {
-  // Serialize writers per issuer so two appends can never read the same tip (64-bit lock key).
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${issuerId}, 0))`;
+  await lockChain(tx, issuerId);
 
   const tip = await tx.credentialEvent.findFirst({
     where: { issuerId },
@@ -115,33 +116,18 @@ export async function appendChainEvent(
     select: { seq: true, contentHash: true },
   });
 
-  const seq = (tip?.seq ?? 0) + 1;
-  const prevHash = tip?.contentHash ?? null;
-  const contentHash = computeEntryHash({
-    hashVersion: CURRENT_HASH_VERSION,
-    seq,
-    prevHash,
-    issuerId,
-    credentialId,
-    eventType,
-    createdBy: actorUserId,
-    canonicalData,
+  let seq = tip?.seq ?? 0;
+  let prevHash = tip?.contentHash ?? null;
+  const data = entries.map(({ credentialId, canonicalData }) => {
+    const entry = { hashVersion: CURRENT_HASH_VERSION, seq: ++seq, prevHash, issuerId, credentialId, eventType, createdBy: actorUserId, canonicalData };
+    prevHash = computeEntryHash(entry);
+    return { ...entry, canonicalData: canonicalData as any, contentHash: prevHash };
   });
-
-  return tx.credentialEvent.create({
-    data: {
-      credentialId,
-      issuerId,
-      eventType,
-      canonicalData: canonicalData as any,
-      contentHash,
-      prevHash,
-      seq,
-      hashVersion: CURRENT_HASH_VERSION,
-      createdBy: actorUserId,
-    },
-  });
+  return tx.credentialEvent.createManyAndReturn({ data });
 }
+
+export const appendChainEvent = async (tx: TxClient, issuerId: string, credentialId: string, eventType: ChainEventType, canonicalData: object, actorUserId: string) =>
+  (await appendChainEvents(tx, issuerId, eventType, [{ credentialId, canonicalData }], actorUserId))[0];
 
 export type ChainCheck = "valid" | "modified" | "depends_on_invalid" | "rewritten";
 

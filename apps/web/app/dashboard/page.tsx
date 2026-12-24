@@ -6,6 +6,7 @@ import { useAuth } from "../../context/AuthContext";
 import NotifyDevice from "../../components/NotifyDevice";
 import ShareLink from "../../components/ShareLink";
 import type { SignedCopy } from "../../lib/certificate";
+import { linkedInUrl } from "../../lib/linkedin";
 import { send } from "../../lib/passkey";
 import { CredentialStatus, Empty, Mark, Notice, Page, Waiting, issued, s, useLoad } from "../../components/register";
 
@@ -124,13 +125,14 @@ export default function CandidateDashboard() {
                 <p>{c.institution ?? "No institution given"}{c.issueDate && `, ${issued(c.issueDate)}`}</p>
                 {c.rejectionReason && <p className={s.why}>{c.institution} said: {c.rejectionReason}</p>}
                 {c.status === "unverified" && <p>Only {c.institution ?? "the institution"} can confirm this. So far nobody has.</p>}
-                {c.canSign && (
+                {c.status === "verified" && (
                   <div className={s.links}>
-                    {([["pdf", "Download PDF"], ["json", "Download signed copy"]] as const).map(([kind, label]) => (
+                    {c.canSign && ([["pdf", "Download PDF"], ["json", "Download signed copy"]] as const).map(([kind, label]) => (
                       <button key={kind} type="button" onClick={() => download(c, kind)} disabled={saving !== null} className={s.link}>
                         {saving === c.id + kind ? "Signing…" : label}<span className="sr-only">: {c.title}</span>
                       </button>
                     ))}
+                    <a href={linkedInUrl(c, window.location.origin)} target="_blank" rel="noopener noreferrer" className={s.link}>Add to LinkedIn<span className="sr-only">: {c.title} (opens a new tab)</span></a>
                   </div>
                 )}
               </div>
