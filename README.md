@@ -61,12 +61,14 @@ Read every word. Then look at the seals, and at the real one at the top of this 
 
 We run the database, so don't take our word for it. Say we want Maya's 2024 degree to read 2023, and we cover our tracks one step at a time. Each step includes the ones before it.
 
-| What we do | Page matches the record | Record is in the public summary | Signature fits the summary | Same summary other people saved |
+Four things get checked: does the **page** match our record, is that **record** in the public summary, does the **signature** fit the summary, and is it the same summary other people **saved**?
+
+| We change | Page | Record | Signature | Saved copy |
 | :--- | :---: | :---: | :---: | :---: |
-| Change the page | **No** | Yes | Yes | Yes |
-| Change our record too | Yes | **No** | Yes | Yes |
-| Change the public summary too | Yes | Yes | **No** | **No** |
-| Sign the false summary | Yes | Yes | Yes | **No** |
+| The page | **caught** | ok | ok | ok |
+| + our record | ok | **caught** | ok | ok |
+| + the public summary | ok | ok | **caught** | **caught** |
+| + the signature | ok | ok | ok | **caught** |
 
 Your own browser runs the first three checks on every check page. Look at the last row: we hold the signing keys, so we can get past all three. Only a summary that someone else saved catches us. That is why the summaries are public, and why an outside service can sign the time on each one, so a false one can't be given an old date.
 
