@@ -28,6 +28,8 @@
     "test": "npm test --workspaces --if-present",
     "test:integration": "npm run test:integration --workspace=@provenance/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "gate": "bash scripts/gate.sh"
+    "gate": "bash scripts/gate.sh",
+    "seal": "npx tsx scripts/readme-seal.ts",
+    "seal:check": "npx tsx scripts/readme-seal.ts --check"
   }
 }
