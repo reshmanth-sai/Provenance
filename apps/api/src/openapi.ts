@@ -77,6 +77,8 @@ const SUMMARIES: Record<string, string> = {
   "GET /issuer/chain-audit": "Your hash chain, entry by entry",
   "GET /issuer/chain/verify": "Check that your hash chain is intact",
   "GET /u/{username}": "A candidate's public profile",
+  "GET /institutions": "Approved institutions by name, 50 at a time. `q` searches names and proved web addresses, `page` starts at 1",
+  "GET /institutions/{issuerId}": "One approved institution: its proved web address, public key, latest summary, and whether its record is intact",
   "GET /institutions/{issuerId}/did.json": "The public key that checks an institution's signed credentials",
   "GET /institutions/{issuerId}/checkpoints.json": "Signed, timestamped summaries of an institution's record, newest first. For older ones, follow the address in `older`",
   "GET /institutions/{issuerId}/withdrawn.json": "Signed list of an institution's withdrawn credentials (Bitstring Status List)",

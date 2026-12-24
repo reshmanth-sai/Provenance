@@ -421,7 +421,8 @@ Estimates assume one developer working with AI help, and are rough.
 - [x] **Revocation:** each institution has a signed Bitstring Status List at `/institutions/<id>/withdrawn.json`, cached for five minutes and valid for a day. It covers every signed copy, so nobody learns which one a checker asked about. The hash chain decides as well as the row, so editing the row cannot undo a withdrawal.
 - [x] **Checkpoints:** every hour, each record that changed gets a signed summary (entry count and latest fingerprint) at `/institutions/<id>/checkpoints.json`, with an RFC 3161 timestamp from `TIMESTAMP_URL`. Every check compares the record with all of them, so a record rebuilt from scratch, or with its newest entries deleted, shows as rewritten and raises an alert. Each summary also holds the root of a Merkle tree (RFC 9162) over the entries, so one entry can be proved to be inside it without showing the others.
 - [x] **Verify page:** a "How we checked" panel lists each check and who did it. The visitor's own browser redoes the fingerprint, the Merkle proof and the signature, and a mismatch replaces the verdict. The institution's domain, the timestamp and the whole-record check are still done by the API, and the page says so.
-- [ ] **Verifiable PDF and public institution directory.**
+- [x] **Public institution directory:** `/institutions` lists approved institutions with search, and each has a page with its proved web address, public key, latest summary and public files. It says so if the record no longer matches.
+- [ ] **Verifiable PDF.**
 - [ ] **Bring back honest crypto claims** in the UI, because now they are true.
 
 **Done when:** a credential downloaded today can be verified by an independent tool with Provenance switched off; revoking shows up for verifiers within one cache period.

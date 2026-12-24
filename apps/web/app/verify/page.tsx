@@ -26,7 +26,7 @@ export default function CheckPage() {
           <h1>Check a degree.</h1>
           <p>The answer comes from the institution that awarded it, not from the person who sent it to you.</p>
           <CheckForm />
-          <p className={styles.doors}><Link href="/verify/example">See a finished check</Link></p>
+          <p className={styles.doors}><Link href="/verify/example">See a finished check</Link><Link href="/institutions">See who can confirm one</Link></p>
         </div>
       </section>
       <section className={styles.band}>

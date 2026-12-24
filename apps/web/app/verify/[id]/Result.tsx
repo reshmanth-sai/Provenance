@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import Seal from "../../../components/Seal";
 import { API_BASE } from "../../../lib/config";
@@ -13,7 +14,7 @@ import Problem from "./Problem";
 
 type EventType = "issued" | "verified" | "rejected" | "revoked";
 interface Result {
-  credential: { type: string; title: string; institution: string | null; domain: string | null; year: number | null; name: string | null };
+  credential: { type: string; title: string; institution: string | null; institutionId?: string | null; domain: string | null; year: number | null; name: string | null };
   verification: { status: string; issuerVerified: boolean };
   integrity: {
     chainValid: boolean;
@@ -102,7 +103,7 @@ export default function CheckResult({ id, found }: { id: string; found: Result |
     ...(credential.name ? [["Name", credential.name]] : []),
     ["Credential", credential.title],
     ["Kind", credential.type],
-    ["Institution", credential.institution ?? "Not on Provenance"],
+    ["Institution", credential.institutionId ? <Link key="i" href={`/institutions/${credential.institutionId}`} prefetch={false}>{credential.institution}</Link> : credential.institution ?? "Not on Provenance"],
     ["Year", credential.year ?? "Not given"],
   ];
 
@@ -114,7 +115,7 @@ export default function CheckResult({ id, found }: { id: string; found: Result |
           <h1>{title}</h1>
           <p>{text}</p>
           <dl>
-            {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+            {facts.map(([k, v]) => <div key={k as string}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
           <p className={check.note}>{credential.name
               ? "The institution recorded this name. Check that it matches the person who sent you this."

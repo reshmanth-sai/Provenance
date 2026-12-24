@@ -34,7 +34,7 @@ export default function RegisterInstitutionPage() {
 
   return (
     <AuthCard wide title="Register an institution" error={error}
-      description="You’ll confirm your email, prove you control the web address, and then an administrator reviews the application."
+      description="You’ll confirm your email, prove you control the web address, and then an administrator reviews the application. Approved institutions appear in our public list."
       success={done && <><b>Application received for {form.name}.</b>Open the link we sent to {form.email} to confirm your address. Then sign in to prove you control {form.domain}. An administrator can approve the institution only after both.</>}>
       <NewPassword ids={["staffPass", "staffConfirmPass"]} action="Apply" busyText="Sending…" busy={busy} onSubmit={apply} onError={setError}>
         <Field id="instName" label="Official name"><input required maxLength={200} autoComplete="organization" value={form.name} onChange={set("name")} /></Field>

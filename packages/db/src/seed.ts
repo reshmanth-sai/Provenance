@@ -118,6 +118,7 @@ async function main() {
       approvedAt: new Date("2026-01-15T10:00:00Z"),
     },
     create: {
+      id: "acme-university",
       name: "Acme University",
       domain: "acme.edu",
       reservedDomain: "acme.edu",
@@ -161,14 +162,17 @@ async function main() {
       status: "approved",
       approvedBy: adminUser.id,
       approvedAt: new Date("2026-02-01T14:30:00Z"),
+      domainVerifiedAt: new Date("2026-01-30T09:00:00Z"),
     },
     create: {
+      id: "westmere-university",
       name: "Westmere University",
       domain: "westmere.edu",
       reservedDomain: "westmere.edu",
       status: "approved",
       approvedBy: adminUser.id,
       approvedAt: new Date("2026-02-01T14:30:00Z"),
+      domainVerifiedAt: new Date("2026-01-30T09:00:00Z"),
     },
   });
 

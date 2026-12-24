@@ -8,6 +8,8 @@ import { generateQrPng, generateQrSvg } from "../services/qr-generator.js";
 import { recordSecurityEvent } from "../services/security-logger.js";
 import { sendError } from "../lib/http.js";
 import { log } from "../lib/log.js";
+import { keyFor } from "../services/issuer-keys.js";
+import { env } from "../env.js";
 import { didDocument, withdrawnList } from "../services/signing.js";
 
 const router = Router();
@@ -166,6 +168,55 @@ router.get("/u/:username", profileLimiter, async (req: Request<{ username: strin
   }
 });
 
+const DIRECTORY_PAGE = 50;
+/** An institution proves its web address before approval, but older rows may not have, so an unproved one is never shown. */
+const listed = { id: true, name: true, domain: true, domainVerifiedAt: true, approvedAt: true } as const;
+const publicInstitution = (i: { id: string; name: string; domain: string; domainVerifiedAt: Date | null; approvedAt: Date | null }) => ({
+  ...i, domain: i.domainVerifiedAt ? i.domain : null,
+});
+
+/** Approved institutions only. Applications are not public, so nobody can borrow trust by applying. */
+router.get("/institutions", profileLimiter, async (req: Request, res: Response): Promise<void> => {
+  const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+  const page = Math.min(Math.max(Math.trunc(Number(req.query.page)) || 1, 1), 1000);
+  const like = { contains: q, mode: "insensitive" as const };
+  try {
+    const rows = await prisma.issuer.findMany({
+      where: { status: "approved", ...(q && { OR: [{ name: like }, { domain: like, domainVerifiedAt: { not: null } }] }) },
+      select: listed,
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      skip: (page - 1) * DIRECTORY_PAGE,
+      take: DIRECTORY_PAGE + 1,
+    });
+    res.status(200).json({ institutions: rows.slice(0, DIRECTORY_PAGE).map(publicInstitution), more: rows.length > DIRECTORY_PAGE });
+  } catch (error) {
+    sendError(res, error, "Failed to load the institutions");
+  }
+});
+
+// Checks the whole record, like a check page, so it has the same limit.
+router.get("/institutions/:issuerId", verifyLimiter, async (req: Request<{ issuerId: string }>, res: Response): Promise<void> => {
+  try {
+    const issuer = await prisma.issuer.findFirst({ where: { id: req.params.issuerId, status: "approved" }, select: listed });
+    if (!issuer) {
+      res.status(404).json({ error: "Institution not found" });
+      return;
+    }
+    const { chainValid } = await verifyChain(issuer.id);
+    const latest = await prisma.checkpoint.findFirst({
+      where: { issuerId: issuer.id }, orderBy: { seq: "desc" }, select: { seq: true, headHash: true, createdAt: true, stampedBy: true },
+    });
+    res.status(200).json({
+      ...publicInstitution(issuer),
+      recordValid: chainValid,
+      publicKey: env.SIGNING_KEY ? keyFor(issuer.id).publicKeyMultibase : null,
+      summary: latest && { entries: latest.seq, fingerprint: latest.headHash, madeAt: latest.createdAt, stampedBy: latest.stampedBy },
+    });
+  } catch (error) {
+    sendError(res, error, "Failed to load the institution");
+  }
+});
+
 /** What checkers of signed copies read. The web app serves both at the addresses inside every copy. */
 const forCheckers = (file: (issuerId: string, query: Request["query"]) => object | Promise<object>) => async (req: Request<{ issuerId: string }>, res: Response): Promise<void> => {
   try {
@@ -211,6 +262,7 @@ router.get("/verify/:credentialId", verifyLimiter, async (req: Request<{ credent
         type: credential.credentialType,
         title: credential.credentialTitle,
         institution: credential.issuer ? credential.issuer.name : null,
+        institutionId: credential.issuer?.status === "approved" ? credential.issuer.id : null, // its page in the directory
         domain: credential.issuer?.domainVerifiedAt ? credential.issuer.domain : null,
         year: credential.issueDate ? credential.issueDate.getUTCFullYear() : null,
         // Filled in below, only for a name an institution recorded and the graduate chose to show.

@@ -667,6 +667,41 @@ test("a visitor's browser can redo the checks, and sees any change", async () =>
   assert.deepEqual([hidden.credential.name, hidden.integrity.nameSalt, await redo(ids[3], hidden)], [null, null, "ok ok ok"]);
 });
 
+test("the directory lists approved institutions only, and says when a record was changed", async () => {
+  const { makeCheckpoints } = await import("../src/services/checkpoints.js");
+  const uni = await institution("listed");
+  const applied = `applied-${run}.edu`;
+  const { json: applicant } = await call("POST", "/auth/register-institution", { institutionName: `Applied ${run}`, domain: applied, email: `registrar@${applied}`, password: PASSWORD });
+  const search = async (q: string) => (await call("GET", `/institutions?q=${encodeURIComponent(q)}`)).json;
+
+  assert.deepEqual((await search(`LISTED ${run}`)).institutions.map((i: any) => [i.id, i.domain]), [[uni.id, uni.domain]]);
+  assert.equal((await search(uni.domain)).institutions.length, 1);
+  assert.deepEqual(await search(`Applied ${run}`), { institutions: [], more: false });
+  assert.equal((await call("GET", `/institutions/${applicant.issuer.id}`)).status, 404, "an application is not public");
+  for (const page of ["-1", "abc", "1e99", "2.5"]) assert.equal((await call("GET", `/institutions?page=${page}&q=a&q=b`)).status, 200);
+
+  const page = async () => (await call("GET", `/institutions/${uni.id}`)).json;
+  const empty = await page();
+  assert.deepEqual([empty.recordValid, empty.summary], [true, null]);
+  assert.equal(empty.publicKey, (await call("GET", `/institutions/${uni.id}/did.json`)).json.verificationMethod[0].publicKeyMultibase);
+  assert.deepEqual(Object.keys(empty).sort(), ["approvedAt", "domain", "domainVerifiedAt", "id", "name", "publicKey", "recordValid", "summary"], "nothing about staff or graduates");
+
+  const id = (await issue(uni.token, (await candidate("listed")).email)).json.credential.id;
+  assert.equal((await call("GET", `/verify/${id}`)).json.credential.institutionId, uni.id);
+  await makeCheckpoints();
+  assert.equal((await page()).summary.entries, 1);
+  await db.prisma.credentialEvent.updateMany({ where: { credentialId: id }, data: { contentHash: "0".repeat(64) } });
+  assert.equal((await page()).recordValid, false);
+
+  // An unproved address is neither shown nor searchable.
+  await db.prisma.issuer.update({ where: { id: uni.id }, data: { domainVerifiedAt: null } });
+  assert.equal((await page()).domain, null);
+  assert.equal((await search(uni.domain)).institutions.length, 0);
+  await db.prisma.issuer.update({ where: { id: uni.id }, data: { status: "rejected", reservedDomain: null } });
+  assert.equal((await call("GET", `/institutions/${uni.id}`)).status, 404);
+  assert.equal((await call("GET", `/verify/${id}`)).json.credential.institutionId, null);
+});
+
 test("the web server's lookups count against each visitor, and nobody else can pick an address", async () => {
   const from = async (visitor: string, key: string) =>
     (await fetch(`${base}/verify/nothing`, { headers: { "x-forwarded-for": "10.9.9.9", "x-visitor-ip": visitor, "x-web-key": key } })).headers.get("ratelimit-remaining");

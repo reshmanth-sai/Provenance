@@ -16,6 +16,7 @@
 .verdict dl > div { display: grid; grid-template-columns: 8em minmax(0, 1fr); gap: 16px; padding: 13px 0; border-bottom: 1px solid var(--rule); }
 .verdict dt { color: var(--soft); }
 .verdict dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.verdict dd a { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
 .verdict dd::first-letter { text-transform: uppercase; }
 .verdict .note { font-size: 16px; }
 .seal { margin: 0; }

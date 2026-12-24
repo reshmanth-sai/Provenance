@@ -26,7 +26,8 @@ const VISITS = {
     ["/", "h1"], ["/login", "h1"], ["/register", "h1"], ["/register/institution", "h1"], ["/forgot-password", "h1"],
     ["/verify-email", "h1"], [`/reset-password${TOKEN}`, "h1"], [`/accept-invite${TOKEN}`, "h1"],
     ["/verify", "h1"], ["/verify/example", "dl"], ["/verify/cred-clara-stanford-ms", "dl"], ["/verify/cred-alex-aws-revoked", "dl"],
-    ["/verify/no-such-record", "h1"], ["/u/clara_o", "li"], ["/u/no-such-person", "h1"], ["/no-such-page", "h1"],
+    ["/verify/no-such-record", "h1"], ["/u/clara_o", "li"], ["/u/no-such-person", "h1"],
+    ["/institutions", "main li"], ["/institutions?q=no-such-place", "h1"], ["/institutions/westmere-university", "dl"], ["/institutions/nobody", "h1"], ["/no-such-page", "h1"],
   ],
   graduate: [["/dashboard", "main li"], ["/dashboard", "main li", more], ["/dashboard/upload", "form"], ["/dashboard/profile", "form"]],
   institution: [
@@ -109,7 +110,7 @@ await Promise.all(Object.entries(VISITS).map(async ([who, visits]) => {
         await page.locator(ready).first().waitFor();
         await page.waitForLoadState("networkidle");
         const landed = new URL(page.url()).pathname;
-        if (landed !== path.replace(/#.*/, "")) throw new Error(`${who} was sent from ${path} to ${landed}`);
+        if (landed !== path.replace(/[?#].*/, "")) throw new Error(`${who} was sent from ${path} to ${landed}`);
         if (open) await open(page);
         await check(page, `${path.replace(TOKEN, "")}${open ? " (dialog)" : ""} ${theme} ${width}`);
       }
