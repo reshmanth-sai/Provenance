@@ -220,9 +220,12 @@ model Credential {
   // Written by the institution, never by the graduate. The chain holds only sha256(salt, name).
   holderName           String?
   holderSalt           String?
+  statusIndex          Int? // place in the institution's public withdrawal list; signed copies carry it, so it never changes
   createdAt            DateTime              @default(now())
   verificationRequests VerificationRequest[]
   credentialEvents     CredentialEvent[]
+
+  @@unique([issuerId, statusIndex])
 }
 
 model VerificationRequest {

@@ -8,7 +8,7 @@ import { generateQrPng, generateQrSvg } from "../services/qr-generator.js";
 import { recordSecurityEvent } from "../services/security-logger.js";
 import { sendError } from "../lib/http.js";
 import { log } from "../lib/log.js";
-import { didDocument } from "../services/signing.js";
+import { didDocument, withdrawnList } from "../services/signing.js";
 
 const router = Router();
 
@@ -166,8 +166,8 @@ router.get("/u/:username", profileLimiter, async (req: Request<{ username: strin
   }
 });
 
-/** GET /institutions/:issuerId/did.json: the web app serves it at the address inside every signed copy. */
-router.get("/institutions/:issuerId/did.json", async (req: Request<{ issuerId: string }>, res: Response): Promise<void> => {
+/** What checkers of signed copies read. The web app serves both at the addresses inside every copy. */
+const forCheckers = (file: (issuerId: string) => object | Promise<object>) => async (req: Request<{ issuerId: string }>, res: Response): Promise<void> => {
   try {
     const issuer = await prisma.issuer.findUnique({ where: { id: req.params.issuerId }, select: { id: true, status: true } });
     // An institution that is no longer approved vouches for nothing, so its signatures stop checking out too.
@@ -175,14 +175,16 @@ router.get("/institutions/:issuerId/did.json", async (req: Request<{ issuerId: s
       res.status(404).json({ error: "Institution not found" });
       return;
     }
-    const document = didDocument(issuer.id);
+    const document = await file(issuer.id);
     res.setHeader("Access-Control-Allow-Origin", "*"); // checkers run on other websites
     res.setHeader("Cache-Control", "public, max-age=300");
     res.status(200).json(document);
   } catch (error) {
-    sendError(res, error, "Failed to load the institution's key");
+    sendError(res, error, "Failed to load the institution's public file");
   }
-});
+};
+router.get("/institutions/:issuerId/did.json", forCheckers(didDocument));
+router.get("/institutions/:issuerId/withdrawn.json", forCheckers(withdrawnList));
 
 /**
  * GET /verify/:credentialId

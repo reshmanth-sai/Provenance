@@ -428,21 +428,24 @@ test("a name is shown only if the institution recorded it, the graduate allows i
   assert.equal(await onPage(), null);
 });
 
-/** Checks a file with the Digital Credentials Consortium's verifier, given only a saved public key. Any other address fails. */
-async function checkCopy(copy: any, didDocument: any) {
+/** Checks a file, and whether it was withdrawn, with the Digital Credentials Consortium's tools and saved public files. Any other address fails. */
+async function checkCopy(copy: any, didDocument: any, list: any) {
   // @ts-expect-error these packages ship no types
   const [vc, { DataIntegrityProof }, { cryptosuite }, v2, ob] = await Promise.all([import("@digitalcredentials/vc"), import("@digitalcredentials/data-integrity"), import("@digitalcredentials/eddsa-rdfc-2022-cryptosuite"), import("@digitalcredentials/credentials-v2-context"), import("@digitalcredentials/open-badges-context")]);
+  // @ts-expect-error nor does this one
+  const { checkStatus } = await import("@digitalcredentials/vc-bitstring-status-list");
   const [method] = didDocument.verificationMethod;
   const known = new Map<string, unknown>([
     ...v2.contexts, ...(ob.default ?? ob).contexts,
     [didDocument.id, didDocument],
+    [list.id, list],
     [method.id, { "@context": "https://w3id.org/security/multikey/v1", ...method }],
   ]);
   const documentLoader = async (url: string) => {
     if (!known.has(url)) throw new Error(`Tried to load ${url}`);
     return { contextUrl: null, documentUrl: url, document: known.get(url) };
   };
-  return vc.verifyCredential({ credential: copy, suite: new DataIntegrityProof({ cryptosuite }), documentLoader });
+  return vc.verifyCredential({ credential: copy, suite: new DataIntegrityProof({ cryptosuite }), documentLoader, checkStatus });
 }
 
 test("a signed copy checks out in an independent tool without this server, and only if nothing was edited", async () => {
@@ -452,18 +455,22 @@ test("a signed copy checks out in an independent tool without this server, and o
   const id = json.credential.id;
   const fetchCopy = (token = c.token) => call("GET", `/candidate/credentials/${id}/signed`, undefined, { token });
   const keyFile = () => call("GET", `/institutions/${uni.id}/did.json`);
+  const withdrawn = () => call("GET", `/institutions/${uni.id}/withdrawn.json`);
   const offered = async () => (await call("GET", "/candidate/credentials", undefined, { token: c.token })).json.credentials[0].canSign;
 
   const { status, json: copy } = await fetchCopy();
   const did = (await keyFile()).json;
+  const list = (await withdrawn()).json;
   assert.equal(status, 200);
+  assert.equal(copy.credentialStatus.statusListCredential, `http://web.test/institutions/${uni.id}/withdrawn.json`);
+  assert.equal((await fetchCopy()).json.credentialStatus.statusListIndex, copy.credentialStatus.statusListIndex, "a second copy keeps its place");
   assert.equal(await offered(), true);
   assert.equal(did.id, `did:web:web.test:institutions:${uni.id}`);
   assert.equal(copy.issuer.id, did.id);
   assert.equal(copy.credentialSubject.identifier[0].identityHash, "Asha Devi Rao");
   assert.ok(copy.description.includes(`http://web.test/verify/${id}`), "the file says where to see today's answer");
 
-  const good = await checkCopy(copy, did);
+  const good = await checkCopy(copy, did, list);
   assert.equal(good.verified, true, JSON.stringify(good.error?.errors?.map(String) ?? good.error));
   const edits: Array<(x: any) => void> = [
     (x) => (x.name = "PhD"),
@@ -471,12 +478,13 @@ test("a signed copy checks out in an independent tool without this server, and o
     (x) => (x.credentialSubject.identifier[0].identityHash = "Someone Else"),
     (x) => (x.issuer.name = "Another University"),
     (x) => (x.awardedDate = "1999-01-01T00:00:00Z"),
+    (x) => (x.credentialStatus.statusListIndex = "1"),
     (x) => (x.proof.created = "2020-01-01T00:00:00Z"),
   ];
   for (const edit of edits) {
     const changed = structuredClone(copy);
     edit(changed);
-    assert.equal((await checkCopy(changed, did)).verified, false, String(edit));
+    assert.equal((await checkCopy(changed, did, list)).verified, false, String(edit));
   }
   const other = await institution("othersigner");
   const otherKey = (await call("GET", `/institutions/${other.id}/did.json`)).json;
@@ -493,10 +501,21 @@ test("a signed copy checks out in an independent tool without this server, and o
   await edit({ holderName: json.credential.holderName, holderSalt: json.credential.holderSalt });
   assert.equal((await fetchCopy()).status, 200);
 
+  const friend = await candidate("neighbour");
+  const second = (await issue(uni.token, friend.email)).json.credential.id;
+  const neighbour = (await call("GET", `/candidate/credentials/${second}/signed`, undefined, { token: friend.token })).json;
   assert.equal((await call("POST", `/issuer/credentials/${id}/revoke`, {}, { token: uni.token })).status, 200);
   assert.deepEqual([(await fetchCopy()).status, await offered()], [409, false], "nor a withdrawn one");
+  const late = (await withdrawn()).json;
+  assert.equal((await checkCopy(copy, did, late)).verified, false, "a copy downloaded earlier now shows as withdrawn");
+  assert.equal((await checkCopy(neighbour, did, late)).verified, true, "and nobody else's does");
+  await edit({ status: "verified" });
+  assert.equal((await checkCopy(copy, did, (await withdrawn()).json)).verified, false, "editing the row cannot undo a withdrawal");
+  const forged = structuredClone(late);
+  forged.credentialSubject.encodedList = list.credentialSubject.encodedList;
+  assert.equal((await checkCopy(copy, did, forged)).verified, false, "nor can editing the list");
   await db.prisma.issuer.update({ where: { id: uni.id }, data: { status: "rejected" } });
-  assert.equal((await keyFile()).status, 404);
+  assert.deepEqual([(await keyFile()).status, (await withdrawn()).status], [404, 404]);
   assert.equal((await call("GET", "/institutions/nothing/did.json")).status, 404);
 });
 

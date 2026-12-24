@@ -64,7 +64,7 @@ export default function CandidateDashboard() {
       link.download = `${c.title} (signed copy).json`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-      setMessage({ text: `Your signed copy of ${c.title} is downloading. It includes your name, and tools that read Open Badges 3.0 can check it. It can’t show a later withdrawal, so send the check page link with it.` });
+      setMessage({ text: `Your signed copy of ${c.title} is downloading. It includes your name, and tools that read Open Badges 3.0 can check it. Send the check page link with it, for people without such a tool.` });
     } catch (e) {
       setMessage({ text: (e as Error).message, bad: true });
     } finally {

@@ -417,8 +417,8 @@ Estimates assume one developer working with AI help, and are rough.
 
 ### Phase 3: real cryptographic trust (2–3 weeks)
 - [ ] **Signing keys:** each institution has its own Ed25519 key, derived from `SIGNING_KEY`, and its public key is served at `/institutions/<id>/did.json` (`did:web`). Still to do: a KMS, and key rotation. Until then, changing `SIGNING_KEY` or the site address breaks every copy already downloaded.
-- [x] **Signed credentials:** a graduate can download a confirmed degree as an Open Badges 3.0 / VC 2.0 file, signed with `eddsa-rdfc-2022` at that moment and only if it still matches the record. A test checks it with the Digital Credentials Consortium's library, given only a saved public key. The file cannot show a later withdrawal until the status list exists, and says so.
-- [ ] **Revocation:** a Bitstring Status List for revoked credentials.
+- [x] **Signed credentials:** a graduate can download a confirmed degree as an Open Badges 3.0 / VC 2.0 file, signed with `eddsa-rdfc-2022` at that moment and only if it still matches the record. A test checks it with the Digital Credentials Consortium's library, given only a saved public key. The file points to the institution's withdrawal list.
+- [x] **Revocation:** each institution has a signed Bitstring Status List at `/institutions/<id>/withdrawn.json`, cached for five minutes and valid for a day. It covers every signed copy, so nobody learns which one a checker asked about. The hash chain decides as well as the row, so editing the row cannot undo a withdrawal.
 - [ ] **Checkpoints:** signed log checkpoints every hour, plus an RFC 3161 timestamp.
 - [ ] **Verify page:** checks the signature, status and checkpoint, with a "How we checked" panel.
 - [ ] **Verifiable PDF and public institution directory.**

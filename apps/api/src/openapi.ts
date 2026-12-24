@@ -78,6 +78,7 @@ const SUMMARIES: Record<string, string> = {
   "GET /issuer/chain/verify": "Check that your hash chain is intact",
   "GET /u/{username}": "A candidate's public profile",
   "GET /institutions/{issuerId}/did.json": "The public key that checks an institution's signed credentials",
+  "GET /institutions/{issuerId}/withdrawn.json": "Signed list of an institution's withdrawn credentials (Bitstring Status List)",
   "GET /verify/{credentialId}": "Check a credential",
   "GET /verify/{credentialId}/qr": "QR code for a credential's verify page",
 };
