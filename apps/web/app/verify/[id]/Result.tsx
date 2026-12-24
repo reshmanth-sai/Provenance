@@ -120,7 +120,7 @@ export default function CheckResult({ id, found }: { id: string; found: Result |
           <p className={check.note}>{credential.name
               ? "The institution recorded this name. Check that it matches the person who sent you this."
               : data.integrity?.chainValid
-                ? "The holder’s name isn’t shown here. If you need it, ask them to turn it on. Don’t take a name from anywhere else as confirmed."
+                ? "The holder’s name isn’t shown here. If you need it, ask them whether they can turn it on. Don’t take a name from anywhere else as confirmed."
                 : "No name is confirmed for this. Don’t take one from anywhere else as confirmed."}</p>
         </div>
         {integrity?.fingerprint && (

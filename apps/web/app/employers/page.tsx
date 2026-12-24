@@ -65,10 +65,10 @@ export function isFromProvenance(headers, body, secret) {
 
 const LIMITS = [
   ["You need the link first.", "The candidate gives it to you. You can’t search for a person or list anyone’s degrees."],
-  ["The name may be missing.", "It’s there only if the graduate chose to show it. If it’s null, ask them to turn it on, so you know the degree is theirs."],
+  ["The name may be missing.", "It’s there only if the graduate chose to show it. If it’s null, ask whether they can turn it on, so you know the degree is theirs."],
   ["An answer is true when you ask.", "Alerts cover withdrawals only, and one can arrive late or not at all. Check again before you rely on a degree."],
   ["There’s a limit.", "Up to 25 degrees in a request, and 60 requests a minute for each account."],
-  ["Alerts need a list.", "With alerts on, we keep which degrees your account checked, for a year after the last check. Turn alerts off and the list is deleted. Without alerts, we don’t keep one."],
+  ["Alerts need a list.", "With alerts on, we keep which degrees your account checked, for a year after the last check. Turn alerts off and the list is deleted. Graduates can see how many companies keep one with their degree on it, but not which. Without alerts, we don’t keep one."],
   ["The key belongs on your server.", "Anyone who has it can use up your limit. It can’t change a degree or see anything a check page doesn’t show. If it leaks, remove it and create another."],
 ];
 

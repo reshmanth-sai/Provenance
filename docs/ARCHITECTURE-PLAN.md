@@ -436,7 +436,8 @@ Estimates assume one developer working with AI help, and are rough.
 - [x] **LinkedIn:** each confirmed degree has "Add to LinkedIn", which opens LinkedIn's own form with the title, institution, date and check page filled in.
 - [ ] **Wallet passes** for Apple and Google. Need developer accounts with both.
 - [ ] **Connectors:** Credly, Accredible, and DigiLocker / NAD if India is the target.
-- [ ] **Institution dashboard and privacy centre.**
+- [x] **Privacy centre:** at `/dashboard/privacy` a graduate downloads their data and files, turns off decision emails, erases their recorded name, sees how many companies keep a note of checking them, and deletes the account. Recorded degrees stay, without a name. `/privacy` says what is kept and what can't be deleted.
+- [ ] **Institution dashboard.**
 - [ ] **AI form pre-fill.**
 
 ### Phase 5: wallets and native (later, if demand exists)

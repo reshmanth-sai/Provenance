@@ -1413,6 +1413,55 @@ test("alerts can't be pointed at a private network", async () => {
   }
 });
 
+test("a graduate can take their data, erase their name and leave, and the record still holds", async () => {
+  const uni = await institution("privacy");
+  const c = await candidate("leaver");
+  const other = await candidate("stayer");
+  const kept = (await issue(uni.token, c.email, "BSc Kept")).json.credential.id;
+  await issue(uni.token, other.email, "BSc Other");
+  const { document } = await uploadAndCheck(c.token, uni.name);
+  const boss = await db.prisma.user.findUniqueOrThrow({ where: { email: (await candidate("privacyboss")).email } });
+  await db.prisma.alertAddress.create({ data: { userId: boss.id, url: "https://secret-employer.example/", secret: "whsec_AAAA" } });
+  await db.prisma.watch.create({ data: { userId: boss.id, credentialId: kept, checkedAt: new Date() } });
+  const ask = (method: string, path: string, body?: unknown, token = c.token) => call(method, `/candidate/privacy${path}`, body, { token });
+
+  const settings = (await ask("GET", "")).json;
+  assert.deepEqual([settings.decisionEmails, settings.names, settings.recorded, settings.companies, settings.files.length], [true, 1, 1, 1, 1]);
+  const data = JSON.stringify((await ask("GET", "/data")).json);
+  for (const mine of [c.email, "BSc Kept", "Asha Rao", document.id]) assert.ok(data.includes(mine), mine);
+  for (const secret of ["passwordHash", "secret-employer", other.email, "holderSalt", boss.id]) assert.equal(data.includes(secret), false, secret);
+  assert.equal((await ask("GET", `/files/${document.id}`)).status, 200);
+  assert.equal((await ask("GET", `/files/${document.id}`, undefined, other.token)).status, 404);
+
+  await ask("PUT", "", { decisionEmails: false });
+  const before = outbox.length;
+  await call("POST", `/issuer/credentials/${(await issue(uni.token, c.email, "BSc Quiet")).json.credential.id}/revoke`, {}, { token: uni.token });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(outbox.slice(before).filter((m) => m.to === c.email && /changed one/.test(m.subject)).length, 0);
+
+  assert.equal((await ask("POST", "/erase-names")).json.erased, 2);
+  const row = await db.prisma.credential.findUniqueOrThrow({ where: { id: kept } });
+  assert.deepEqual([row.holderName, row.holderSalt], [null, null]);
+  assert.equal((await call("GET", `/verify/${kept}`)).json.integrity.chainValid, true);
+
+  const { storageKey } = await db.prisma.document.findUniqueOrThrow({ where: { id: document.id } });
+  assert.equal(fs.existsSync(path.join(uploads, storageKey)), true);
+  assert.equal((await ask("POST", "/delete-account", { password: "wrong" })).status, 403);
+  assert.equal((await ask("POST", "/delete-account", { password: PASSWORD })).status, 200);
+  assert.equal(fs.existsSync(path.join(uploads, storageKey)), false);
+  assert.equal(await db.prisma.user.count({ where: { email: c.email } }), 0);
+  assert.equal((await login(c.email)).status, 401);
+  assert.equal((await call("POST", "/auth/refresh", undefined, { cookie: c.cookie })).status, 401);
+  assert.equal((await call("GET", `/u/${c.username}`)).status, 404);
+  assert.notEqual((await call("PUT", "/candidate/profile", { name: "x", publicUsername: `ghost-${run}` }, { token: c.token })).status, 200, "the old access token can't bring anything back");
+  const page = (await call("GET", `/verify/${kept}`)).json;
+  assert.deepEqual([page.verification.status, page.integrity.chainValid, page.credential.name], ["verified", true, null]);
+  assert.equal((await call("GET", "/issuer/chain/verify", undefined, { token: uni.token })).json.chainValid, true);
+  assert.equal((await call("POST", "/auth/register", { email: "(deleted account)", password: PASSWORD })).status, 400);
+  assert.equal((await call("POST", "/auth/register", { email: c.email, password: PASSWORD })).status, 201, "they can come back as someone new");
+  assert.equal((await login(other.email)).status, 200);
+});
+
 test("the API description covers every route and its guards", async () => {
   const { listOperations, summaryFor } = await import("../src/openapi.js");
   const operations = listOperations();

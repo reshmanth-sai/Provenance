@@ -16,7 +16,7 @@ export default function LayoutContent({
   const pathname = usePathname();
   const router = useRouter();
   const { user } = useAuth();
-  const fullWidth = /^\/((verify|institutions|how-it-works|employers)(\/.*)?)?$/.test(pathname);
+  const fullWidth = /^\/((verify|institutions|how-it-works|employers|privacy)(\/.*)?)?$/.test(pathname);
   // The API refuses these pages' data until the passkey step is done, so go there first.
   const blocked = !!user?.needsPasskey && /^\/(issuer|admin)(\/|$)/.test(pathname);
   useEffect(() => {

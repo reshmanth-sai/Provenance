@@ -100,6 +100,8 @@ export const selfUploadBody = z.object({ claimedIssuerName: text("claimedIssuerN
 const holderName = text("The graduate's name", 200);
 export const issueCredentialBody = z.object({ candidateEmail: email, holderName, ...credentialFields });
 
+export const privacyBody = z.object({ decisionEmails: z.boolean("Say true or false") });
+export const deleteAccountBody = z.object({ password: z.string("Enter your password").min(1, "Enter your password").max(1000) });
 export const keyBody = z.object({ name: text("A name for the key", 60) });
 export const alertBody = z.object({
   url: text("The address", 500).superRefine((url, ctx) => {

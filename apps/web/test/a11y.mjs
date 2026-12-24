@@ -38,6 +38,10 @@ const alertsOn = async (page) => {
   await page.locator("dialog[open]").getByRole("button", { name: "Turn off" }).click();
   await page.locator("#alertUrl").waitFor();
 };
+const leaving = async (page) => {
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  await page.locator("#password").waitFor();
+};
 const newKey = async (page) => {
   await page.fill("#keyName", "Hiring system");
   await page.getByRole("button", { name: "Create key" }).click();
@@ -47,13 +51,13 @@ const newKey = async (page) => {
 // [address, what must be on screen before checking, a dialog to open]
 const VISITS = {
   public: [
-    ["/", "h1"], ["/login", "h1"], ["/register", "h1"], ["/register/institution", "h1"], ["/register/employer", "h1"], ["/employers", "pre"], ["/forgot-password", "h1"],
+    ["/", "h1"], ["/login", "h1"], ["/register", "h1"], ["/register/institution", "h1"], ["/register/employer", "h1"], ["/employers", "pre"], ["/privacy", "h1"], ["/forgot-password", "h1"],
     ["/verify-email", "h1"], [`/reset-password${TOKEN}`, "h1"], [`/accept-invite${TOKEN}`, "h1"],
     ["/verify", "h1"], ["/verify", "h1", aFile], ["/verify/example", "dl"], ["/verify/cred-clara-stanford-ms", "dl"], ["/verify/cred-alex-aws-revoked", "dl"],
     ["/verify/no-such-record", "h1"], ["/u/clara_o", "li"], ["/u/no-such-person", "h1"],
     ["/how-it-works", "main li"], ["/institutions", "main li"], ["/institutions?q=no-such-place", "h1"], ["/institutions/westmere-university", "dl"], ["/institutions/nobody", "h1"], ["/no-such-page", "h1"],
   ],
-  graduate: [["/dashboard", "main li"], ["/dashboard", "main li", more], ["/dashboard/upload", "form"], ["/dashboard/profile", "form"], ["/keys", "form"], ["/keys", "form", newKey], ["/keys", "#alertUrl", alertsOn]],
+  graduate: [["/dashboard", "main li"], ["/dashboard", "main li", more], ["/dashboard/upload", "form"], ["/dashboard/profile", "form"], ["/dashboard/privacy", "#emails-hint"], ["/dashboard/privacy", "#emails-hint", button("Erase my name")], ["/dashboard/privacy", "#emails-hint", leaving], ["/keys", "form"], ["/keys", "form", newKey], ["/keys", "#alertUrl", alertsOn]],
   institution: [
     ["/issuer/queue", "main li"], ["/issuer/queue", "main li", more], ["/issuer/queue/req-clara-cloud-pending", "dl"],
     ["/issuer/queue/req-clara-cloud-pending", "dl", button("Yes, confirm it")],

@@ -50,9 +50,9 @@ export function tellGraduate(userId: string, what: "confirmed" | "issued" | "ref
   }[what];
 
   return (async () => {
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, emailVerifiedAt: true, decisionEmails: true } });
     if (!user.emailVerifiedAt) return; // may be someone else's address
-    sendMail({ to: user.email, subject: news.subject, text: `${news.text}\n\n${site}${news.path}` });
+    if (user.decisionEmails) sendMail({ to: user.email, subject: news.subject, text: `${news.text}\n\n${site}${news.path}\n\nTurn these emails off at ${site}/dashboard/privacy` });
     await push(userId, news, credential.id);
   })().catch((error) => log.error("Could not notify a graduate:", error));
 }

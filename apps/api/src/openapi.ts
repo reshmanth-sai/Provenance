@@ -9,6 +9,7 @@ import documentRoutes from "./routes/documents.js";
 import issuerRoutes from "./routes/issuer.js";
 import keyRoutes from "./routes/keys.js";
 import passkeyRoutes from "./routes/passkeys.js";
+import privacyRoutes from "./routes/privacy.js";
 import publicRoutes from "./routes/public.js";
 import teamRoutes from "./routes/team.js";
 import v1Routes, { requireKey } from "./routes/v1.js";
@@ -16,6 +17,7 @@ import v1Routes, { requireKey } from "./routes/v1.js";
 /** Where each router is mounted. index.ts mounts from this list too, so the docs cannot disagree with it. */
 export const MOUNTS: Array<[string, Router]> = [
   ["/auth", authRoutes],
+  ["/candidate/privacy", privacyRoutes],
   ["/candidate", candidateRoutes],
   ["/documents", documentRoutes],
   ["/admin", adminRoutes],
@@ -52,6 +54,12 @@ const SUMMARIES: Record<string, string> = {
   "PUT /candidate/profile": "Create or update your profile",
   "GET /candidate/credentials": "Your credentials, including rejected ones",
   "GET /candidate/credentials/{id}/signed": "Your confirmed credential as a signed Open Badges 3.0 file",
+  "GET /candidate/privacy": "Your privacy settings, uploaded files, and how many companies keep a note that they checked your degrees",
+  "PUT /candidate/privacy": "Turn emails about institutions' answers on or off",
+  "GET /candidate/privacy/data": "Everything held about you, as JSON",
+  "GET /candidate/privacy/files/{id}": "A file you uploaded",
+  "POST /candidate/privacy/erase-names": "Erase the names institutions recorded for you. This can't be undone",
+  "POST /candidate/privacy/delete-account": "Delete your account and files. Recorded degrees stay in institutions' records, without a name",
   "GET /candidate/push": "The key a browser needs to receive notifications, or null when they are off",
   "PUT /candidate/push": "Notify this browser when an institution decides",
   "POST /documents/self-upload": "Upload a document as a credential. Checks run in the background",
