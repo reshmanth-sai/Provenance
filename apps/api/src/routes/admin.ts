@@ -1,8 +1,18 @@
 import { Router, Request, Response } from "express";
-import { prisma } from "@provenance/db";
+import { prisma, AuditSeverity, ReviewStatus } from "@provenance/db";
+import { HttpError, sendError } from "../lib/http.js";
 import { authenticateToken, requireRole } from "../middleware/auth.js";
+import { log } from "../lib/log.js";
 
 const router = Router();
+
+/** An optional ?filter= that must be one of the allowed values. */
+function filterValue<T extends string>(allowed: Record<string, T>, value: unknown): T | undefined {
+  if (!value) return undefined;
+  const found = Object.values(allowed).find((v) => v === String(value).toLowerCase().trim());
+  if (!found) throw new HttpError(400, `Choose one of: ${Object.values(allowed).join(", ")}`);
+  return found;
+}
 
 // Protect all admin endpoints with platform_admin role
 router.use(authenticateToken, requireRole("platform_admin"));
@@ -16,20 +26,17 @@ router.get("/institutions", async (req: Request, res: Response): Promise<void> =
   const { status } = req.query;
 
   try {
-    const whereClause: { status?: string } = {};
-    if (status && typeof status === "string") {
-      whereClause.status = status.toLowerCase().trim();
-    }
+    const whereClause = { status: filterValue(ReviewStatus, status) };
 
     const institutions = await prisma.issuer.findMany({
       where: whereClause,
       orderBy: { createdAt: "desc" },
+      include: { members: { select: { role: true, user: { select: { email: true, emailVerifiedAt: true } } } } },
     });
 
     res.status(200).json({ institutions });
   } catch (error) {
-    console.error("Error fetching institutions:", error);
-    res.status(500).json({ error: "Failed to retrieve institutions" });
+    sendError(res, error, "Failed to retrieve institutions");
   }
 });
 
@@ -46,7 +53,7 @@ router.get("/institutions/pending", async (_req: Request, res: Response): Promis
 
     res.status(200).json({ institutions: pendingInstitutions });
   } catch (error) {
-    console.error("Error fetching pending institutions:", error);
+    log.error("Error fetching pending institutions:", error);
     res.status(500).json({ error: "Failed to retrieve pending institutions" });
   }
 });
@@ -55,7 +62,7 @@ router.get("/institutions/pending", async (_req: Request, res: Response): Promis
  * POST /admin/institutions/:id/approve
  * Approves a pending institution and records an AuditLog entry
  */
-router.post("/institutions/:id/approve", async (req: Request, res: Response): Promise<void> => {
+router.post("/institutions/:id/approve", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   const { id } = req.params;
   const adminId = req.user!.id;
 
@@ -69,15 +76,35 @@ router.post("/institutions/:id/approve", async (req: Request, res: Response): Pr
       return;
     }
 
-    const [updatedIssuer] = await prisma.$transaction([
-      prisma.issuer.update({
-        where: { id },
+    if (existing.status !== "pending") {
+      res.status(409).json({ error: `This institution is already ${existing.status}` });
+      return;
+    }
+
+    const confirmedStaff = await prisma.issuerUser.count({
+      where: { issuerId: id, user: { emailVerifiedAt: { not: null } } },
+    });
+    if (confirmedStaff === 0) {
+      res.status(409).json({ error: "No staff member has confirmed their email yet, so nobody has proved they belong to this institution" });
+      return;
+    }
+
+    if (!existing.domainVerifiedAt) {
+      res.status(409).json({ error: `Nobody has proved control of ${existing.domain} yet` });
+      return;
+    }
+
+    const [, updatedIssuer] = await prisma.$transaction([
+      // Conditional on pending so two admins clicking at once cannot both act.
+      prisma.issuer.updateMany({
+        where: { id, status: "pending" },
         data: {
           status: "approved",
           approvedBy: adminId,
           approvedAt: new Date(),
         },
       }),
+      prisma.issuer.findUniqueOrThrow({ where: { id } }),
       prisma.auditLog.create({
         data: {
           actorId: adminId,
@@ -97,7 +124,7 @@ router.post("/institutions/:id/approve", async (req: Request, res: Response): Pr
       issuer: updatedIssuer,
     });
   } catch (error) {
-    console.error("Error approving institution:", error);
+    log.error("Error approving institution:", error);
     res.status(500).json({ error: "Failed to approve institution" });
   }
 });
@@ -106,7 +133,7 @@ router.post("/institutions/:id/approve", async (req: Request, res: Response): Pr
  * POST /admin/institutions/:id/reject
  * Rejects an institution and records an AuditLog entry
  */
-router.post("/institutions/:id/reject", async (req: Request, res: Response): Promise<void> => {
+router.post("/institutions/:id/reject", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   const { id } = req.params;
   const adminId = req.user!.id;
 
@@ -120,13 +147,21 @@ router.post("/institutions/:id/reject", async (req: Request, res: Response): Pro
       return;
     }
 
-    const [updatedIssuer] = await prisma.$transaction([
-      prisma.issuer.update({
-        where: { id },
+    if (existing.status !== "pending") {
+      res.status(409).json({ error: `This institution is already ${existing.status}` });
+      return;
+    }
+
+    const [, updatedIssuer] = await prisma.$transaction([
+      // Conditional on pending so two admins clicking at once cannot both act.
+      prisma.issuer.updateMany({
+        where: { id, status: "pending" },
         data: {
           status: "rejected",
+          reservedDomain: null, // free for a genuine application
         },
       }),
+      prisma.issuer.findUniqueOrThrow({ where: { id } }),
       prisma.auditLog.create({
         data: {
           actorId: adminId,
@@ -146,7 +181,7 @@ router.post("/institutions/:id/reject", async (req: Request, res: Response): Pro
       issuer: updatedIssuer,
     });
   } catch (error) {
-    console.error("Error rejecting institution:", error);
+    log.error("Error rejecting institution:", error);
     res.status(500).json({ error: "Failed to reject institution" });
   }
 });
@@ -170,7 +205,7 @@ router.get("/users", async (_req: Request, res: Response): Promise<void> => {
 
     res.status(200).json({ users });
   } catch (error) {
-    console.error("Error fetching users:", error);
+    log.error("Error fetching users:", error);
     res.status(500).json({ error: "Failed to retrieve users" });
   }
 });
@@ -190,10 +225,7 @@ router.get("/audit-log", async (req: Request, res: Response): Promise<void> => {
   const { severity } = req.query;
 
   try {
-    const whereClause: { severity?: string } = {};
-    if (severity && typeof severity === "string") {
-      whereClause.severity = severity.toLowerCase().trim();
-    }
+    const whereClause = { severity: filterValue(AuditSeverity, severity) };
 
     const [total, auditLogs] = await prisma.$transaction([
       prisma.auditLog.count({ where: whereClause }),
@@ -224,8 +256,7 @@ router.get("/audit-log", async (req: Request, res: Response): Promise<void> => {
       },
     });
   } catch (error) {
-    console.error("Error fetching audit logs:", error);
-    res.status(500).json({ error: "Failed to retrieve audit logs" });
+    sendError(res, error, "Failed to retrieve audit logs");
   }
 });
 
@@ -295,7 +326,7 @@ router.get("/stats", async (_req: Request, res: Response): Promise<void> => {
       },
     });
   } catch (error) {
-    console.error("Error calculating platform stats:", error);
+    log.error("Error calculating platform stats:", error);
     res.status(500).json({ error: "Failed to calculate platform stats" });
   }
 });

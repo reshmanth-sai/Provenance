@@ -2,9 +2,12 @@
   "name": "provenance",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.12"
+  },
   "workspaces": [
-    "apps/*",
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "scripts": {
     "dev": "npm run dev --workspace=@provenance/web",
@@ -22,11 +25,11 @@
     "start:web": "npm run start --workspace=@provenance/web",
     "db:deploy": "npm --workspace=@provenance/db run migrate:deploy",
     "db:backup": "bash scripts/db-backup.sh",
+    "test": "npm test --workspaces --if-present",
+    "test:integration": "npm run test:integration --workspace=@provenance/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "gate": "bash scripts/gate.sh"
-  },
-  "dependencies": {
-    "@neon/config": "^1.7.2",
-    "@neon/env": "^1.4.3"
+    "gate": "bash scripts/gate.sh",
+    "seal": "npx tsx scripts/readme-seal.ts",
+    "seal:check": "npx tsx scripts/readme-seal.ts --check"
   }
 }

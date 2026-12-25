@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import exifReader from "exif-reader";
 import zlib from "zlib";
+import { log } from "../lib/log.js";
 
 /**
  * Parses PNG tEXt, zTXt, and iTXt chunks directly from PNG buffer.
@@ -195,7 +196,7 @@ export async function extractImageMetadata(buffer: Buffer, mimeType: string): Pr
       }
     }
   } catch (err) {
-    console.warn("Image metadata extraction failed:", err);
+    log.warn("Image metadata extraction failed:", err);
   }
 
   return { metadata, creationDate, modDate };

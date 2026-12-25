@@ -143,9 +143,6 @@ export const courseraConnector: IssuerConnector = {
     "coursera",
     "deeplearning.ai",
     "google career certificates",
-    "google",
-    "meta",
-    "ibm",
   ],
   host: COURSERA_HOST,
   pathTemplates: [

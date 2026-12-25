@@ -2,11 +2,15 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { API_BASE } from "../lib/config";
+import "../lib/report"; // on every page, so uncaught errors are reported
 
 export interface User {
   id: string;
   email: string;
   role: "candidate" | "issuer_staff" | "platform_admin";
+  emailVerified: boolean;
+  needsPasskey: "setup" | "verify" | null;
+  hasKeys: boolean; // checks degrees from its own software
 }
 
 interface AuthContextType {
@@ -111,6 +115,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    // Whoever uses this browser next must not see this person's notifications.
+    navigator.serviceWorker?.getRegistration().then((r) => r?.pushManager?.getSubscription()).then((sub) => sub?.unsubscribe()).catch(() => {});
     try {
       await fetch(`${API_BASE}/auth/logout`, {
         method: "POST",

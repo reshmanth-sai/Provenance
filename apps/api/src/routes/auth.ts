@@ -1,112 +1,98 @@
-import { Router, Request, Response, CookieOptions } from "express";
-import jwt from "jsonwebtoken";
+import { Router, Request, Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { prisma, hashPassword, comparePassword } from "@provenance/db";
-import { authenticateToken, requireRole, JwtTokenPayload, JWT_SECRET, JWT_REFRESH_SECRET } from "../middleware/auth.js";
+import { HttpError, sendError, validateBody } from "../lib/http.js";
+import {
+  forgotPasswordBody,
+  loginBody,
+  registerBody,
+  registerInstitutionBody,
+  resetPasswordBody,
+  acceptInviteBody,
+  verifyEmailBody,
+} from "../lib/schemas.js";
+import { authenticateToken } from "../middleware/auth.js";
+import { assertInvitable, consumeToken, hashToken, sendPasswordResetEmail, sendVerificationEmail } from "../services/account.js";
 import { recordSecurityEvent } from "../services/security-logger.js";
+import { readSessionId, refreshCookieOptions, sessionResponse, startSession } from "../services/session.js";
+import passkeyRoutes from "./passkeys.js";
+import { log } from "../lib/log.js";
+
+// Only an early, clear message: the DNS proof is what really stops these.
+const FREEMAIL_DOMAINS = new Set([
+  "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com",
+  "icloud.com", "me.com", "proton.me", "protonmail.com", "aol.com", "gmx.com", "mail.com",
+  "zoho.com", "yandex.com", "rediffmail.com",
+]);
 
 const router = Router();
 
-function getRefreshTokenCookieOptions(maxAge?: number): CookieOptions {
-  const isProd = process.env.NODE_ENV === "production";
-  const sameSiteSetting = (process.env.COOKIE_SAME_SITE || (isProd ? "none" : "lax")) as "lax" | "strict" | "none";
-  const secureSetting = isProd || sameSiteSetting === "none";
+router.use("/passkeys", passkeyRoutes);
 
-  const options: CookieOptions = {
-    httpOnly: true,
-    secure: secureSetting,
-    sameSite: sameSiteSetting,
-    path: "/",
-  };
+// shortcut: counters live in this process; move to a shared store before running more than one API instance.
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `${req.ip}|${req.body.email}`,
+  message: { error: "Too many failed sign-ins for this account. Try again in 15 minutes or reset your password." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
-  if (maxAge !== undefined) {
-    options.maxAge = maxAge;
-  }
-
-  return options;
-}
+// Per address, so nobody can use us to flood someone's inbox.
+const mailLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  keyGenerator: (req) => req.user?.email ?? req.body.email,
+  message: { error: "Too many emails requested for this address. Try again in an hour." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 // POST /auth/register
-router.post("/register", async (req: Request, res: Response): Promise<void> => {
+router.post("/register", validateBody(registerBody), async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password } = req.body;
 
-    if (!email || typeof email !== "string" || !email.includes("@")) {
-      res.status(400).json({ error: "A valid email address is required" });
-      return;
+    if (await prisma.user.findUnique({ where: { email } })) {
+      throw new HttpError(409, "An account with this email already exists");
     }
 
-    if (!password || typeof password !== "string" || password.length < 6) {
-      res.status(400).json({ error: "Password must be at least 6 characters" });
-      return;
-    }
-
-    // Check if user already exists
-    const existing = await prisma.user.findUnique({
-      where: { email: email.toLowerCase().trim() },
-    });
-
-    if (existing) {
-      res.status(409).json({ error: "An account with this email already exists" });
-      return;
-    }
-
-    // CRITICAL SECURITY REQUIREMENT:
-    // Role is strictly hardcoded to 'candidate' on server side.
-    // Client-supplied role field is ignored.
-    const role = "candidate";
-    const passwordHash = await hashPassword(password);
-
+    // The role is fixed here; validateBody drops any role the client sends.
     const user = await prisma.user.create({
-      data: {
-        email: email.toLowerCase().trim(),
-        passwordHash,
-        role,
-      },
+      data: { email, passwordHash: await hashPassword(password), role: "candidate" },
     });
+    await sendVerificationEmail(user);
 
-    res.status(201).json({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      createdAt: user.createdAt,
-    });
+    res.status(201).json({ id: user.id, email: user.email, role: user.role, emailVerified: false, createdAt: user.createdAt });
   } catch (error) {
-    console.error("Registration error:", error);
-    res.status(500).json({ error: "Internal server error during registration" });
+    sendError(res, error, "Internal server error during registration");
   }
 });
 
 // POST /auth/register-institution
-router.post("/register-institution", async (req: Request, res: Response): Promise<void> => {
+router.post("/register-institution", validateBody(registerInstitutionBody), async (req: Request, res: Response): Promise<void> => {
   try {
-    const { institutionName, domain, email, password } = req.body;
+    const { institutionName, domain: cleanDomain, email: cleanEmail, password } = req.body;
 
-    if (!institutionName || typeof institutionName !== "string" || !institutionName.trim()) {
-      res.status(400).json({ error: "Institution name is required" });
+    if (FREEMAIL_DOMAINS.has(cleanDomain)) {
+      res.status(400).json({ error: "Use your institution's own domain, not a public email provider" });
+      return;
+    }
+    // The staff email must be on exactly the institution's own domain. An admin cannot approve
+    // the institution until this mailbox is confirmed.
+    const emailDomain = cleanEmail.split("@")[1];
+    if (emailDomain !== cleanDomain) {
+      res.status(400).json({
+        error: `Staff email domain (${emailDomain}) must match the institution domain (${cleanDomain})`,
+      });
       return;
     }
 
-    if (!domain || typeof domain !== "string" || !domain.trim()) {
-      res.status(400).json({ error: "Institutional domain is required (e.g. harvard.edu)" });
-      return;
-    }
-
-    if (!email || typeof email !== "string" || !email.includes("@")) {
-      res.status(400).json({ error: "A valid staff email address is required" });
-      return;
-    }
-
-    if (!password || typeof password !== "string" || password.length < 6) {
-      res.status(400).json({ error: "Password must be at least 6 characters" });
-      return;
-    }
-
-    const cleanDomain = domain.toLowerCase().trim();
-    const cleanEmail = email.toLowerCase().trim();
-
-    // Check if domain is already registered
+    // Unproved applications do not count, so nobody can block an institution by applying first.
     const existingDomain = await prisma.issuer.findUnique({
-      where: { domain: cleanDomain },
+      where: { reservedDomain: cleanDomain },
     });
     if (existingDomain) {
       res.status(409).json({ error: "An institution with this domain is already registered" });
@@ -118,7 +104,7 @@ router.post("/register-institution", async (req: Request, res: Response): Promis
       where: { email: cleanEmail },
     });
     if (existingUser) {
-      res.status(409).json({ error: "An account with this staff email already exists" });
+      res.status(409).json({ error: "An account with this staff email already exists. If it is yours, use \"Forgot password\" on the sign-in page." });
       return;
     }
 
@@ -128,7 +114,7 @@ router.post("/register-institution", async (req: Request, res: Response): Promis
     const [issuer, user] = await prisma.$transaction(async (tx) => {
       const newIssuer = await tx.issuer.create({
         data: {
-          name: institutionName.trim(),
+          name: institutionName,
           domain: cleanDomain,
           status: "pending",
         },
@@ -142,21 +128,20 @@ router.post("/register-institution", async (req: Request, res: Response): Promis
         },
       });
 
-      const linkId = `${newIssuer.id}-${newUser.id}`.slice(0, 36);
       await tx.issuerUser.create({
         data: {
-          id: linkId,
           issuerId: newIssuer.id,
           userId: newUser.id,
-          role: "staff",
+          role: "owner",
         },
       });
 
       return [newIssuer, newUser];
     });
+    await sendVerificationEmail(user);
 
     res.status(201).json({
-      message: "Institution application submitted successfully. Awaiting platform administrator verification.",
+      message: "Application submitted. Confirm your email so an administrator can review it.",
       issuer: {
         id: issuer.id,
         name: issuer.name,
@@ -170,137 +155,150 @@ router.post("/register-institution", async (req: Request, res: Response): Promis
       },
     });
   } catch (error) {
-    console.error("Institution registration error:", error);
-    res.status(500).json({ error: "Internal server error during institution registration" });
+    sendError(res, error, "Internal server error during institution registration");
   }
 });
 
+// Compared against when the account does not exist, so both cases take the same time.
+const DUMMY_HASH = hashPassword("no such account");
+
 // POST /auth/login
-router.post("/login", async (req: Request, res: Response): Promise<void> => {
+router.post("/login", validateBody(loginBody), loginLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password } = req.body;
+    const user = await prisma.user.findUnique({ where: { email } });
+    const isMatch = await comparePassword(password, user?.passwordHash ?? (await DUMMY_HASH));
 
-    if (!email || !password) {
-      res.status(400).json({ error: "Email and password are required" });
-      return;
-    }
-
-    const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase().trim() },
-    });
-
-    if (!user) {
+    if (!user || !isMatch) {
       recordSecurityEvent({
         req,
-        action: "login_failed_user_not_found",
+        action: user ? "login_failed_bad_password" : "login_failed_user_not_found",
         severity: "warning",
         targetType: "auth",
-        metadata: { email: email.toLowerCase().trim() },
+        actorId: user?.id,
+        metadata: { email },
       });
       res.status(401).json({ error: "Invalid email or password" });
       return;
     }
 
-    const isMatch = await comparePassword(password, user.passwordHash);
-    if (!isMatch) {
-      recordSecurityEvent({
-        req,
-        action: "login_failed_bad_password",
-        severity: "warning",
-        targetType: "auth",
-        actorId: user.id,
-        metadata: { email: user.email },
-      });
-      res.status(401).json({ error: "Invalid email or password" });
-      return;
-    }
-
-    const payload: JwtTokenPayload = {
-      userId: user.id,
-      email: user.email,
-      role: user.role,
-    };
-
-    // Issue JWT access token (15m default, configurable via env for testing)
-    const accessExpiry = (process.env.JWT_ACCESS_EXPIRY || "15m") as string;
-    const accessToken = jwt.sign(payload, JWT_SECRET, { expiresIn: accessExpiry as any });
-
-    // Issue 7-day JWT refresh token in httpOnly cookie
-    const refreshToken = jwt.sign(payload, JWT_REFRESH_SECRET, { expiresIn: "7d" });
-
-    res.cookie("refreshToken", refreshToken, getRefreshTokenCookieOptions(7 * 24 * 60 * 60 * 1000));
-
-    res.status(200).json({
-      accessToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-      },
-    });
+    res.status(200).json(await startSession(res, user));
   } catch (error) {
-    console.error("Login error:", error);
-    res.status(500).json({ error: "Internal server error during login" });
+    sendError(res, error, "Internal server error during login");
   }
 });
 
 // POST /auth/refresh
 router.post("/refresh", async (req: Request, res: Response): Promise<void> => {
   try {
-    const refreshToken = req.cookies?.refreshToken;
-
-    if (!refreshToken || typeof refreshToken !== "string") {
-      res.status(401).json({ error: "Refresh token required in cookie" });
+    const sid = readSessionId(req);
+    const session = sid && (await prisma.session.findUnique({ where: { id: sid }, include: { user: true } }));
+    if (!session || session.expiresAt < new Date()) {
+      res.status(401).json({ error: "Your session has ended. Please sign in again." });
       return;
     }
-
-    // Verify refresh token signature
-    let decoded: JwtTokenPayload;
-    try {
-      decoded = jwt.verify(refreshToken, JWT_REFRESH_SECRET) as JwtTokenPayload;
-    } catch {
-      res.status(401).json({ error: "Invalid or expired refresh token" });
-      return;
-    }
-
-    // Ensure user still exists
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.userId },
-    });
-
-    if (!user) {
-      res.status(401).json({ error: "User no longer exists" });
-      return;
-    }
-
-    const payload: JwtTokenPayload = {
-      userId: user.id,
-      email: user.email,
-      role: user.role,
-    };
-
-    // Issue fresh access token (15m default, configurable via env for testing)
-    const accessExpiry = (process.env.JWT_ACCESS_EXPIRY || "15m") as string;
-    const accessToken = jwt.sign(payload, JWT_SECRET, { expiresIn: accessExpiry as any });
-
-    res.status(200).json({
-      accessToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-      },
-    });
+    res.status(200).json(await sessionResponse(session, session.user));
   } catch (error) {
-    console.error("Refresh error:", error);
-    res.status(500).json({ error: "Internal server error during token refresh" });
+    sendError(res, error, "Internal server error during token refresh");
   }
 });
 
 // POST /auth/logout
-router.post("/logout", (_req: Request, res: Response): void => {
-  res.clearCookie("refreshToken", getRefreshTokenCookieOptions());
-  res.status(200).json({ message: "Logged out successfully" });
+router.post("/logout", async (req: Request, res: Response): Promise<void> => {
+  try {
+    const sid = readSessionId(req);
+    if (sid) await prisma.session.deleteMany({ where: { id: sid } });
+    res.clearCookie("refreshToken", refreshCookieOptions());
+    res.status(200).json({ message: "Logged out successfully" });
+  } catch (error) {
+    sendError(res, error, "Internal server error during logout");
+  }
+});
+
+// POST /auth/verify-email
+router.post("/verify-email", validateBody(verifyEmailBody), async (req: Request, res: Response): Promise<void> => {
+  try {
+    await prisma.$transaction(async (tx) => {
+      const userId = await consumeToken(tx, req.body.token, "verify_email");
+      if (!userId) throw new HttpError(400, "This link has expired or was already used. Sign in to request a new one.");
+      await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
+    });
+    res.status(200).json({ message: "Email confirmed" });
+  } catch (error) {
+    sendError(res, error, "Failed to confirm email");
+  }
+});
+
+// POST /auth/resend-verification
+router.post("/resend-verification", authenticateToken, mailLimiter, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+    if (user && !user.emailVerifiedAt) await sendVerificationEmail(user);
+    res.status(200).json({ message: "Confirmation email sent" });
+  } catch (error) {
+    sendError(res, error, "Failed to send confirmation email");
+  }
+});
+
+// POST /auth/forgot-password: the answer is the same whether or not the account exists.
+router.post("/forgot-password", validateBody(forgotPasswordBody), mailLimiter, (req: Request, res: Response): void => {
+  res.status(200).json({ message: "If that address has an account, a reset link is on its way." });
+  prisma.user
+    .findUnique({ where: { email: req.body.email } })
+    .then((user) => user && sendPasswordResetEmail(user))
+    .catch((error) => log.error("Password reset email error:", error));
+});
+
+// POST /auth/reset-password: also proves the mailbox, and signs out every session.
+router.post("/reset-password", validateBody(resetPasswordBody), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const passwordHash = await hashPassword(req.body.password);
+    const user = await prisma.$transaction(async (tx) => {
+      const userId = await consumeToken(tx, req.body.token, "reset_password");
+      if (!userId) throw new HttpError(400, "This link has expired or was already used. Request a new one.");
+      await tx.session.deleteMany({ where: { userId } });
+      await tx.pushDevice.deleteMany({ where: { userId } });
+      const { emailVerifiedAt } = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+      return tx.user.update({ where: { id: userId }, data: { passwordHash, emailVerifiedAt: emailVerifiedAt ?? new Date() } });
+    });
+    recordSecurityEvent({ req, action: "password_reset", severity: "info", targetType: "auth", actorId: user.id });
+    res.status(200).json({ message: "Password updated. You can sign in now." });
+  } catch (error) {
+    sendError(res, error, "Failed to reset password");
+  }
+});
+
+// POST /auth/accept-invite: the emailed link proves the mailbox.
+router.post("/accept-invite", validateBody(acceptInviteBody), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const passwordHash = await hashPassword(req.body.password);
+    const tokenHash = hashToken(req.body.token);
+    const { user, invite } = await prisma.$transaction(async (tx) => {
+      const invite = await tx.staffInvite.findUnique({ where: { tokenHash }, include: { issuer: true } });
+      const { count } = await tx.staffInvite.deleteMany({ where: { tokenHash, expiresAt: { gt: new Date() } } });
+      if (!invite || count === 0) throw new HttpError(400, "This invitation has expired or was already used. Ask for a new one.");
+      const former = await assertInvitable(tx, invite.email);
+      if (former) {
+        // Returning staff start clean. This is also how an owner helps someone who lost every passkey.
+        const where = { userId: former.id };
+        await tx.session.deleteMany({ where });
+        await tx.passkey.deleteMany({ where });
+        await tx.recoveryCode.deleteMany({ where });
+        await tx.emailToken.deleteMany({ where });
+      }
+      const user = await tx.user.upsert({
+        where: { email: invite.email },
+        update: { passwordHash, emailVerifiedAt: new Date() },
+        create: { email: invite.email, passwordHash, role: "issuer_staff", emailVerifiedAt: new Date() },
+      });
+      await tx.issuerUser.create({ data: { issuerId: invite.issuerId, userId: user.id, role: invite.role } });
+      return { user, invite };
+    });
+    recordSecurityEvent({ req, action: "staff_invite_accepted", severity: "info", targetType: "auth", actorId: user.id, metadata: { issuerId: invite.issuerId, role: invite.role } });
+    res.status(200).json({ message: `You have joined ${invite.issuer.name}. Sign in to set up your passkey.` });
+  } catch (error) {
+    sendError(res, error, "Failed to accept the invitation");
+  }
 });
 
 // GET /auth/me

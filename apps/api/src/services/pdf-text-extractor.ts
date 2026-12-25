@@ -1,31 +1,24 @@
-import { execFileSync } from "child_process";
-import fs from "fs";
-import path from "path";
-import os from "os";
+import { execFile } from "child_process";
+import { promisify } from "util";
 
-/**
- * Extracts raw text from a PDF file using an isolated Node process with pdf-parse.
- * This avoids TSX/ESM module loader polyfill collisions on typed arrays in Node 26.
- */
-export function extractTextFromPdf(filePath: string): string | null {
-  try {
-    const inlineScript = `
-const fs = require("fs");
+const execFileAsync = promisify(execFile);
+
+const SCRIPT = `
 const pdfParse = require("pdf-parse");
-const file = process.argv[1];
-const buf = fs.readFileSync(file);
-pdfParse(buf).then(res => {
-  process.stdout.write(res.text || "");
-}).catch(err => {
-  process.exit(1);
-});
+pdfParse(require("fs").readFileSync(process.argv[1]))
+  .then((res) => process.stdout.write(res.text || ""))
+  .catch(() => { process.exitCode = 1; });
 `;
-    const result = execFileSync(process.execPath, ["-e", inlineScript, filePath], {
+
+/** Extracts a PDF's text in a separate, memory-capped process, so a hostile file cannot take the API down. */
+export async function extractTextFromPdf(filePath: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync(process.execPath, ["--max-old-space-size=256", "-e", SCRIPT, filePath], {
       encoding: "utf8",
       maxBuffer: 10 * 1024 * 1024,
       timeout: 10000,
     });
-    return result || null;
+    return stdout || null;
   } catch (_err) {
     return null;
   }

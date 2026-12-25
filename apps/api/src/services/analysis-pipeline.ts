@@ -1,8 +1,10 @@
-import { execSync } from "child_process";
+import { execFile } from "child_process";
+import { promisify } from "util";
+
+const execFileAsync = promisify(execFile);
 import fs from "fs";
 import path from "path";
 import os from "os";
-import tesseract from "node-tesseract-ocr";
 import { distance } from "fastest-levenshtein";
 import { prisma } from "@provenance/db";
 import {
@@ -11,12 +13,11 @@ import {
   hammingDistance,
   CredentialStructuredFields,
 } from "./hash-utils.js";
-import { ValidatedFile } from "./file-storage.js";
 import { extractTextFromPdf } from "./pdf-text-extractor.js";
 import { extractImageMetadata } from "./image-metadata.js";
 import { analyzePdfStructure } from "./pdf-structure.js";
 import { rasterizePdfFirstPage } from "./pdf-rasterizer.js";
-import { runIssuerLookup } from "./issuer-connectors/index.js";
+import { badgeIn, runIssuerLookup } from "./issuer-connectors/index.js";
 
 const KNOWN_EDITING_TOOLS = [
   "photoshop",
@@ -58,13 +59,13 @@ export interface PipelineResult {
   metadata: Record<string, any>;
   canonicalContentHash: string;
   phash: string | null;
-  ocrText: string | null;
   ocrConfidence: number | null;
   analyses: SignalItem[];
   overallSeverity: "low_concern" | "review_recommended" | "inconclusive";
 }
 
 import { PDFDocument } from "pdf-lib";
+import { log } from "../lib/log.js";
 
 /**
  * Extracts raw PDF metadata from buffer including /Producer, /Creator, /CreationDate, /ModDate.
@@ -123,9 +124,11 @@ function escapeRegex(s: string): string {
  */
 async function runTesseractTsv(imagePath: string): Promise<{ text: string | null; confidence: number | null }> {
   try {
-    const tsv = execSync(`tesseract "${imagePath}" stdout -l eng --psm 3 tsv 2>/dev/null`, {
+    // execFile: no shell, and it does not block the event loop while OCR runs.
+    const { stdout: tsv } = await execFileAsync("tesseract", [imagePath, "stdout", "-l", "eng", "--psm", "3", "tsv"], {
       encoding: "utf8",
       timeout: 30000,
+      maxBuffer: 10 * 1024 * 1024,
     });
 
     const lines = tsv.trim().split("\n");
@@ -153,18 +156,12 @@ async function runTesseractTsv(imagePath: string): Promise<{ text: string | null
 
     return { text, confidence };
   } catch (_err) {
-    // Fallback to basic tesseract wrapper if TSV execution fails
-    try {
-      const basicText = await tesseract.recognize(imagePath, { lang: "eng", oem: 1, psm: 3 });
-      return { text: basicText.trim() || null, confidence: null };
-    } catch (_basicErr) {
-      return { text: null, confidence: null };
-    }
+    return { text: null, confidence: null };
   }
 }
 
 export interface PipelineParams {
-  file: ValidatedFile;
+  file: { filePath: string; mimeType: string; rawFileHash: string };
   fileBuffer: Buffer;
   candidateName: string;
   candidateId?: string;
@@ -212,7 +209,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
       creationDate = pdfMeta.creationDate;
       modDate = pdfMeta.modDate;
     } catch (e) {
-      console.warn("PDF metadata extraction error:", e);
+      log.warn("PDF metadata extraction error:", e);
     }
   } else if (["image/png", "image/jpeg", "image/webp"].includes(file.mimeType)) {
     try {
@@ -221,7 +218,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
       creationDate = imgMeta.creationDate;
       modDate = imgMeta.modDate;
     } catch (e) {
-      console.warn("Image metadata extraction error:", e);
+      log.warn("Image metadata extraction error:", e);
     }
   }
 
@@ -308,7 +305,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
         });
       }
     } catch (e) {
-      console.warn("PDF structural analysis error:", e);
+      log.warn("PDF structural analysis error:", e);
     }
   }
 
@@ -365,7 +362,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
       }
     }
   } catch (e) {
-    console.warn("Exact duplicate check error:", e);
+    log.warn("Exact duplicate check error:", e);
   }
 
   // 2. Perceptual Hash + Near-Duplicate Comparison
@@ -430,7 +427,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
         }
       }
     } catch (e) {
-      console.warn("Near-duplicate comparison error:", e);
+      log.warn("Near-duplicate comparison error:", e);
     }
   }
 
@@ -443,9 +440,9 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
 
   if (file.mimeType === "application/pdf") {
     try {
-      extractedText = extractTextFromPdf(file.filePath);
+      extractedText = await extractTextFromPdf(file.filePath);
     } catch (e) {
-      console.warn("PDF text extraction error:", e);
+      log.warn("PDF text extraction error:", e);
     }
   }
 
@@ -464,7 +461,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
         fs.writeFileSync(tempOcrPng, rasterBuffer);
         ocrInputPath = tempOcrPng;
       } catch (rastErr) {
-        console.warn("PDF rasterization failed during OCR fallback:", rastErr);
+        log.warn("PDF rasterization failed during OCR fallback:", rastErr);
         rasterizationFailed = true;
         signals.push({
           signalType: "document_rendering_failed",
@@ -484,7 +481,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
         extractedText = ocrRes.text;
         ocrConfidence = ocrRes.confidence;
       } catch (e) {
-        console.warn("OCR fallback error:", e);
+        log.warn("OCR fallback error:", e);
         extractionFailed = true;
       } finally {
         if (tempOcrPng && fs.existsSync(tempOcrPng)) {
@@ -537,7 +534,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
 
     // 2. Issue Year Consistency Check
     if (issueDate) {
-      const declaredYear = new Date(issueDate).getFullYear().toString();
+      const declaredYear = new Date(issueDate).getUTCFullYear().toString();
       const detectedYears = Array.from(new Set(extractedText.match(/\b(19\d\d|20\d\d)\b/g) || []));
 
       if (detectedYears.length > 0 && !detectedYears.includes(declaredYear)) {
@@ -556,7 +553,8 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
     }
 
     // 3. Certificate Number Cross-Check (OCR character folding + 0.75 Levenshtein sliding window)
-    if (certificateNumber && certificateNumber.trim()) {
+    // A badge link is looked up in stage 7 instead: nobody expects to find it printed on the document.
+    if (certificateNumber && certificateNumber.trim() && !badgeIn(certificateNumber)) {
       const normCert = certificateNumber.toUpperCase().replace(/[^A-Z0-9]/g, "");
       const normText = extractedText.toUpperCase().replace(/[^A-Z0-9]/g, "");
       const foldedCert = foldOcrCharacters(certificateNumber);
@@ -633,7 +631,7 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
       signals.push(lookupSignal);
     }
   } catch (lookupErr) {
-    console.warn("Issuer verification lookup caught error:", lookupErr);
+    log.warn("Issuer verification lookup caught error:", lookupErr);
     signals.push({
       signalType: "issuer_lookup_unavailable",
       signalValue: {
@@ -664,7 +662,6 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
     metadata: extractedMetadata,
     canonicalContentHash,
     phash,
-    ocrText: extractedText,
     ocrConfidence,
     analyses: signals,
     overallSeverity,

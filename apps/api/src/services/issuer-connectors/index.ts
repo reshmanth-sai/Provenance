@@ -2,6 +2,7 @@ import { IssuerConnector } from "./types.js";
 import { courseraConnector } from "./coursera.js";
 import { extractCandidateCodes, CandidateCode } from "./code-extractor.js";
 import { executeIssuerLookup, RequestBudget } from "./executor.js";
+import { badgeIn } from "./badges.js";
 import { SignalItem } from "../analysis-pipeline.js";
 
 // Static registry of supported issuer verification connectors
@@ -21,7 +22,8 @@ export function findConnector(claimedIssuerName: string | null | undefined): Iss
     if (
       connector.id === normalized ||
       connector.displayName.toLowerCase() === normalized ||
-      connector.aliases.some((alias) => normalized.includes(alias) || alias.includes(normalized))
+      // Whole-name match only: substring matching sent lookups for "e", "google" or "meta" to Coursera.
+      connector.aliases.includes(normalized)
     ) {
       return connector;
     }
@@ -42,6 +44,9 @@ export async function runIssuerLookup(params: {
   documentId?: string;
 }): Promise<SignalItem | null> {
   const { claimedIssuerName, certificateNumber, extractedText, candidateName, documentId } = params;
+
+  const badge = badgeIn(certificateNumber);
+  if (badge) return (await executeIssuerLookup({ ...badge, candidateName, documentId })).signal ?? null;
 
   const connector = findConnector(claimedIssuerName);
   if (!connector) {
@@ -104,5 +109,6 @@ export async function runIssuerLookup(params: {
 
 export * from "./types.js";
 export * from "./coursera.js";
+export * from "./badges.js";
 export * from "./code-extractor.js";
 export * from "./executor.js";

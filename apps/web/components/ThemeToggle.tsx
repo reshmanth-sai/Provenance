@@ -3,9 +3,13 @@
 import React, { useEffect, useState } from "react";
 import { useTheme } from "../context/ThemeContext";
 import { Sun, Moon } from "lucide-react";
+import { usePathname } from "next/navigation";
+import SHELL from "../lib/hi/shell";
+import { english, hindi, isHindi } from "../lib/words";
 
 export default function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
+  const t = isHindi(usePathname()) ? hindi(SHELL) : english;
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -15,26 +19,25 @@ export default function ThemeToggle() {
   if (!mounted) {
     // Render a neutral placeholder with matching geometry during SSR to prevent hydration shifts
     return (
-      <div className="w-8 h-8 rounded-lg border border-transparent" aria-hidden="true" />
+      <div className="h-11 w-11" aria-hidden="true" />
     );
   }
 
   const isDark = theme === "dark";
+  const label = t(isDark ? "Switch to light mode" : "Switch to dark mode");
 
   return (
     <button
       onClick={toggleTheme}
       type="button"
-      data-cursor="THEME"
-      aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
-      title={`Switch to ${isDark ? "light" : "dark"} mode`}
-      className="relative p-2 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/10 dark:hover:bg-white/10 light:text-slate-600 light:hover:text-slate-900 light:hover:bg-slate-100 transition-colors border border-white/10 dark:border-white/10 light:border-slate-200"
+      aria-label={label}
+      title={label}
+      className="grid h-11 w-11 place-items-center rounded-sm text-soft hover:text-ink transition-colors"
     >
-      <span className="sr-only">Toggle theme</span>
       {isDark ? (
-        <Sun className="w-4 h-4 text-amber-400 hover:rotate-45 transition-transform duration-300" />
+        <Sun className="w-4 h-4" />
       ) : (
-        <Moon className="w-4 h-4 text-slate-700 hover:-rotate-12 transition-transform duration-300" />
+        <Moon className="w-4 h-4" />
       )}
     </button>
   );

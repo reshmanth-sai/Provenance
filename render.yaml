@@ -23,8 +23,36 @@ services:
       - key: ISSUER_LOOKUP_ENABLED
         value: "true"
       - key: DATABASE_URL
+        sync: false # Neon pooled URL (host contains -pooler)
+      - key: DATABASE_URL_UNPOOLED
+        sync: false # Neon direct URL, used only by migrations
+      - key: S3_BUCKET # this host has no persistent disk, so uploads need a bucket
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: DOCUMENT_RETENTION_DAYS
+        value: "90"
+      - key: SENTRY_DSN
+        sync: false # optional
+      - key: SMTP_URL
+        sync: false # smtps://user:password@host:465
+      - key: SIGNING_KEY # back it up and never change it: downloaded degrees depend on it
+        generateValue: true
+      - key: TIMESTAMP_URL # signs each checkpoint with the time; receives a fingerprint only
+        value: https://freetsa.org/tsr
+      - key: VAPID_PUBLIC_KEY
+        sync: false # both optional, from: npx web-push generate-vapid-keys
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: MAIL_FROM
         sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: WEB_SERVER_KEY # give the web app the same value
         generateValue: true

@@ -1,0 +1,67 @@
+{
+  "keyId": "did:web:localhost%3A3105:institutions:acme-university#z6MkmvmZ5JLJqCDHyMKiQcdvBHZ2jo3oCsvNbP9gigt8A21b",
+  "publicKey": "z6MkmvmZ5JLJqCDHyMKiQcdvBHZ2jo3oCsvNbP9gigt8A21b",
+  "copy": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://purl.imsglobal.org/spec/ob/v3p0/context-3.0.3.json"
+    ],
+    "id": "http://localhost:3105/verify/cred-alex-cs-verified",
+    "type": [
+      "VerifiableCredential",
+      "OpenBadgeCredential"
+    ],
+    "name": "B.S. in Computer Science",
+    "description": "Acme University confirmed this. Provenance signed this copy for them on 24 December 2026. If they withdraw it later, this text won't change, but a checker that reads their withdrawal list will say so. See today's answer at http://localhost:3105/verify/cred-alex-cs-verified",
+    "issuer": {
+      "id": "did:web:localhost%3A3105:institutions:acme-university",
+      "type": [
+        "Profile"
+      ],
+      "name": "Acme University",
+      "url": "https://acme.edu"
+    },
+    "validFrom": "2026-02-12T14:00:00Z",
+    "awardedDate": "2021-05-20T00:00:00Z",
+    "credentialStatus": {
+      "id": "http://localhost:3105/institutions/acme-university/withdrawn.json#1026182",
+      "type": "BitstringStatusListEntry",
+      "statusPurpose": "revocation",
+      "statusListIndex": "1026182",
+      "statusListCredential": "http://localhost:3105/institutions/acme-university/withdrawn.json"
+    },
+    "credentialSubject": {
+      "type": [
+        "AchievementSubject"
+      ],
+      "identifier": [
+        {
+          "type": "IdentityObject",
+          "hashed": false,
+          "identityHash": "Alex Rivera",
+          "identityType": "name"
+        }
+      ],
+      "achievement": {
+        "id": "http://localhost:3105/verify/cred-alex-cs-verified#achievement",
+        "type": [
+          "Achievement"
+        ],
+        "achievementType": "Degree",
+        "name": "B.S. in Computer Science",
+        "description": "B.S. in Computer Science, Acme University",
+        "criteria": {
+          "narrative": "Set by Acme University."
+        }
+      }
+    },
+    "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-rdfc-2022",
+      "created": "2026-12-24T15:47:23Z",
+      "verificationMethod": "did:web:localhost%3A3105:institutions:acme-university#z6MkmvmZ5JLJqCDHyMKiQcdvBHZ2jo3oCsvNbP9gigt8A21b",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z2E1JQXpYj48yRymSvZYPwt8Fjjq7GvtbM5xd4bd41b3Fkyi9xmqMms7nHsoxQuYr8UmAagxWhyimemWEAcsidfXs"
+    }
+  }
+}

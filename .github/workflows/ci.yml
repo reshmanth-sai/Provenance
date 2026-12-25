@@ -1,0 +1,81 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: provenance_test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/provenance_test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/provenance_test
+      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/provenance_test
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr
+      - run: npm ci
+      - name: The README matches its seal
+        run: npm run seal:check
+      - run: npm run db:generate
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run db:deploy
+      - name: Migrations match schema.prisma
+        run: npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel packages/db/prisma/schema.prisma --exit-code
+      - run: npm run test:integration
+      - name: Accessibility, every page in both themes at phone and desktop width
+        env:
+          JWT_SECRET: only-for-this-check-aaaaaaaaaaaaaaaaaaaaaaaa
+          JWT_REFRESH_SECRET: only-for-this-check-bbbbbbbbbbbbbbbbbbbbbbbb
+          CORS_ORIGIN: http://localhost:3000
+          FRONTEND_URL: http://localhost:3000
+          SMTP_URL: console
+          ISSUER_LOOKUP_ENABLED: "false"
+          SIGNING_KEY: only-for-this-test-run-only-for-this-test-run
+          GEMINI_API_KEY: made-up # these three only make their buttons appear
+          DIGILOCKER_CLIENT_ID: made-up
+          DIGILOCKER_CLIENT_SECRET: made-up
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run db:seed
+          npm run start:api > api.log 2>&1 &
+          cp -R apps/web/.next/static apps/web/.next/standalone/apps/web/.next/
+          cp -R apps/web/public apps/web/.next/standalone/apps/web/
+          HOSTNAME=localhost node apps/web/.next/standalone/apps/web/server.js > web.log 2>&1 &
+          timeout 60 sh -c 'until curl -sf localhost:4000/openapi.json && curl -sf localhost:3000/login; do sleep 1; done' > /dev/null
+          npm run test:a11y -w apps/web || { tail -50 api.log web.log; exit 1; }
+      - run: npm audit --audit-level=high
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f apps/${{ matrix.app }}/Dockerfile .

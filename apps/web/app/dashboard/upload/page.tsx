@@ -1,452 +1,289 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "../../../context/AuthContext";
-import {
-  UploadCloud,
-  FileText,
-  CheckCircle2,
-  AlertTriangle,
-  HelpCircle,
-  ShieldCheck,
-  ArrowRight,
-  Info,
-  Layers,
-  Send,
-} from "lucide-react";
+import { send } from "../../../lib/passkey";
+import { cleanPhoto } from "../../../lib/photo";
+import { Field, KINDS, Notice, Page, s } from "../../../components/register";
+import Checks, { type Check } from "../../../components/register/Checks";
 
-interface SignalItem {
-  id: string;
-  signalType: string;
-  signalValue: {
-    fact?: string;
-    disclaimer?: string;
-    details?: any;
-    [key: string]: any;
-  };
-  severity: "low_concern" | "review_recommended" | "inconclusive" | string;
-}
-
-interface UploadResponse {
-  message?: string;
-  document: {
-    id: string;
-    storageKey: string;
-    originalMimeType: string;
-    rawFileHash: string;
-    phash: string | null;
-  };
-  analyses: SignalItem[];
-  overallSeverity?: string;
-  credential: {
-    id: string;
-    status: string;
-    credentialTitle: string;
-    credentialType: string;
-  };
+interface LockerDocument { name: string; uri: string; issuer: string }
+interface Upload {
+  document: { id: string; analysisStatus: "queued" | "processing" | "done" | "failed" };
+  analyses: Check[];
 }
 
 export default function CandidateUploadPage() {
   const { user, isLoading, apiFetch } = useAuth();
   const router = useRouter();
-
   const [file, setFile] = useState<File | null>(null);
-  const [claimedIssuerName, setClaimedIssuerName] = useState("");
-  const [credentialType, setCredentialType] = useState("degree");
-  const [credentialTitle, setCredentialTitle] = useState("");
+  const [over, setOver] = useState(false);
+  const [institution, setInstitution] = useState("");
+  const [kind, setKind] = useState("degree");
+  const [title, setTitle] = useState("");
   const [issueDate, setIssueDate] = useState("");
-  const [certificateNumber, setCertificateNumber] = useState("");
-
-  const [uploading, setUploading] = useState(false);
-  const [uploadResult, setUploadResult] = useState<UploadResponse | null>(null);
+  const [number, setNumber] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<Upload | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [requestingVerification, setRequestingVerification] = useState(false);
-  const [verificationRequested, setVerificationRequested] = useState(false);
+  const [canRead, setCanRead] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [read, setRead] = useState<string | null>(null);
+  const [canFetch, setCanFetch] = useState(false);
+  const [locker, setLocker] = useState<{ documents: LockerDocument[]; ticket: string } | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [receipt, setReceipt] = useState<string | null>(null);
+  const returned = useRef(false);
+  const [answer, setAnswer] = useState<"sent" | "saved" | null>(null);
 
   useEffect(() => {
-    if (!isLoading && !user) {
-      router.push("/login");
-    }
+    if (!isLoading && !user) router.push("/login");
   }, [user, isLoading, router]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setFile(e.target.files[0]);
-    }
-  };
+  const userId = user?.id;
+  useEffect(() => {
+    // Only decides whether to offer it, so a failure just leaves the form as it is.
+    if (!userId) return;
+    send(apiFetch, "GET", "/documents/read").then((r) => setCanRead(r.available)).catch(() => {});
+    send(apiFetch, "GET", "/documents/digilocker").then((r) => setCanFetch(r.available)).catch(() => {});
 
-  const handleSubmit = async (e: React.FormEvent) => {
+    // Back from DigiLocker. The code works once, so take it out of the address before using it.
+    const back = new URLSearchParams(window.location.search);
+    const [code, state] = [back.get("code"), back.get("state")];
+    if (returned.current || !state) return;
+    returned.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    if (!code) return setError("DigiLocker didn’t share anything. Try again, or upload the file yourself.");
+    setFetching(true);
+    send(apiFetch, "POST", "/documents/digilocker/list", { code, state }).then(setLocker).catch((e) => setError((e as Error).message)).finally(() => setFetching(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  // The checks run on the server in the background; ask for the result until there is one.
+  const documentId = result?.document.id;
+  const status = result?.document.analysisStatus;
+  const checking = status === "queued" || status === "processing";
+  useEffect(() => {
+    if (!documentId || !checking) return;
+    const timer = setInterval(async () => {
+      try {
+        setResult(await send(apiFetch, "GET", `/documents/${documentId}`));
+      } catch {
+        // Offline for a moment: the next tick tries again.
+      }
+    }, 1500);
+    return () => clearInterval(timer);
+    // apiFetch is a new function on every render; restarting the timer for it would only delay the check.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentId, checking]);
+
+  const upload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!file) {
-      setError("Please select a document file to analyze");
-      return;
-    }
-    if (!claimedIssuerName.trim() || !credentialTitle.trim()) {
-      setError("Claimed issuer name and credential title are required");
-      return;
-    }
-
+    if (!file) return setError("Choose a file first.");
     setError(null);
-    setUploading(true);
-    setUploadResult(null);
-
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("claimedIssuerName", claimedIssuerName.trim());
-    formData.append("credentialType", credentialType);
-    formData.append("credentialTitle", credentialTitle.trim());
-    if (issueDate) formData.append("issueDate", issueDate);
-    if (certificateNumber) formData.append("certificateNumber", certificateNumber.trim());
-
+    setBusy(true);
+    const form = new FormData();
+    form.append("file", file);
+    form.append("claimedIssuerName", institution.trim());
+    form.append("credentialType", kind);
+    form.append("credentialTitle", title.trim());
+    if (issueDate) form.append("issueDate", issueDate);
+    if (number.trim()) form.append("certificateNumber", number.trim());
+    if (receipt) form.append("digilockerReceipt", receipt);
     try {
-      const res = await apiFetch("/documents/self-upload", {
-        method: "POST",
-        body: formData,
-      });
-
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || "Failed to analyze document");
-      } else {
-        setUploadResult(json);
-      }
+      setResult(await send(apiFetch, "POST", "/documents/self-upload", form));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed");
+      setError((err as Error).message);
     } finally {
-      setUploading(false);
+      setBusy(false);
+      window.scrollTo({ top: 0 }); // the result or error appears above the long form
     }
   };
 
-  const handleRequestVerification = async () => {
-    if (!uploadResult) return;
-    setRequestingVerification(true);
+  const choose = (next: File | null) => {
+    setFile(next);
+    setRead(null);
+    setReceipt(null);
+  };
+
+  const openLocker = async () => {
+    setFetching(true);
+    setError(null);
     try {
-      const res = await apiFetch(`/documents/${uploadResult.document.id}/request-verification`, {
-        method: "POST",
-      });
-      if (res.ok) {
-        setVerificationRequested(true);
-      }
+      window.location.assign((await send(apiFetch, "POST", "/documents/digilocker/start")).link);
     } catch (err) {
-      console.error("Error requesting verification:", err);
-    } finally {
-      setRequestingVerification(false);
+      setError((err as Error).message);
+      setFetching(false);
     }
   };
 
-  if (isLoading) {
+  const take = async ({ uri }: LockerDocument) => {
+    setFetching(true);
+    setError(null);
+    try {
+      const got = await send(apiFetch, "POST", "/documents/digilocker/file", { ticket: locker!.ticket, uri });
+      const bytes = Uint8Array.from(atob(got.file), (c) => c.charCodeAt(0));
+      choose(new File([bytes], `${got.title}.${got.mime.split("/")[1]}`, { type: got.mime }));
+      setReceipt(got.receipt);
+      setInstitution(got.issuer);
+      setTitle(got.title);
+      setLocker(null);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setFetching(false);
+    }
+  };
+
+  const fillIn = async () => {
+    if (!file) return;
+    setReading(true);
+    setRead(null);
+    setError(null);
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const found = await send(apiFetch, "POST", "/documents/read", form);
+      if (found.institution) setInstitution(found.institution);
+      if (found.title) setTitle(found.title);
+      if (found.kind) setKind(found.kind);
+      if (found.date) setIssueDate(found.date);
+      if (found.number) setNumber(found.number);
+      const missing = [["institution", "who awarded it"], ["title", "what it’s called"], ["date", "the date"]].filter(([key]) => !found[key]).map(([, label]) => label);
+      setRead(missing.length === 3 ? "It couldn’t find any details. Please fill them in yourself."
+        : `Filled in. Compare each line with your document, because it can misread.${missing.length ? ` It couldn’t find ${missing.join(" or ")}.` : ""}`);
+    } catch (err) {
+      setRead((err as Error).message);
+    } finally {
+      setReading(false);
+    }
+  };
+
+  const takePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const photo = e.target.files?.[0];
+    if (!photo) return;
+    setError(null);
+    await cleanPhoto(photo).then(choose, () => setError("This photo couldn’t be read. Try again, or choose a file."));
+  };
+
+  const ask = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const json = await send(apiFetch, "POST", `/documents/${documentId}/request-verification`);
+      setAnswer(json.institutionInvite ? "saved" : "sent");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (isLoading || !user) return null;
+  const who = institution.trim() || "the institution";
+
+  if (result) {
+    const odd = result.analyses.filter((c) => c.severity === "review_recommended").length;
+    const summary = checking ? ["Checking the file…", "It’s saved. This usually takes a few seconds, and you can leave the page."]
+      : status === "failed" ? ["The automatic checks couldn’t run.", `Your file is saved and you can still ask ${who} to confirm it. They will see that it wasn’t checked.`]
+      : odd ? [`${odd} ${odd === 1 ? "thing" : "things"} to look at.`, "Real documents get flagged too. The reviewer will see the same notes."]
+      : ["Nothing odd found.", "That doesn’t confirm the degree. It only means the file raised no questions."];
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent"></div>
-      </div>
+      <Page title="Your file is saved." lede={`The last step is ${who}. Only they can confirm it.`} narrow>
+        {error && <Notice tone="bad">{error}</Notice>}
+        <Notice><b>{summary[0]}</b>{summary[1]}</Notice>
+        {answer ? (
+          <Notice>
+            {answer === "sent" ? <><b>Sent to {who}.</b>You’ll see their answer on your degrees page.</>
+              : <><b>{who} is not on Provenance yet.</b>No one has been contacted. Your request is saved until they join.</>}
+          </Notice>
+        ) : (
+          <div className={s.actions}>
+            <button type="button" onClick={ask} disabled={checking || busy} className={s.button}>{busy ? "Sending…" : "Ask them to confirm"}</button>
+            <Link href="/dashboard" className={s.plain}>Do it later</Link>
+          </div>
+        )}
+        {answer && <Link href="/dashboard" className={s.button}>Back to your degrees</Link>}
+        {status === "done" && (
+          <section className={s.section}>
+            <h2>What the checks noticed</h2>
+            <Checks checks={result.analyses} />
+          </section>
+        )}
+      </Page>
     );
   }
 
-  // Determine overall severity
-  const signals = uploadResult ? (uploadResult.analyses || []) : [];
-  const hasReviewRecommended = signals.some((s) => s.severity === "review_recommended");
-  const hasInconclusive = signals.some((s) => s.severity === "inconclusive");
-
   return (
-    <div className="max-w-3xl mx-auto space-y-8 py-4">
-      <div>
-        <h1 className="text-2xl font-extrabold text-primary">Upload Document for Deterministic Analysis</h1>
-        <p className="text-xs text-gray-500">
-          Upload your diploma or certificate. Our deterministic engine extracts structural signals before requesting institutional attestation.
-        </p>
-      </div>
-
-      {error && (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-xl flex items-center gap-2 text-xs text-red-700">
-          <AlertTriangle className="w-4 h-4 shrink-0 text-red-500" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Upload Form */}
-      {!uploadResult ? (
-        <form onSubmit={handleSubmit} className="p-6 sm:p-8 bg-surface-card rounded-2xl border border-gray-200 shadow-sm space-y-6">
-          {/* Dropzone */}
-          <div className="space-y-2">
-            <label htmlFor="documentFile" className="text-xs font-semibold text-gray-700">Document File (PDF, PNG, JPG) *</label>
-            <div className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center hover:border-accent/50 transition-colors bg-surface flex flex-col items-center justify-center gap-2 cursor-pointer relative">
-              <input
-                id="documentFile"
-                name="documentFile"
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg"
-                required
-                onChange={handleFileChange}
-                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-              />
-              <UploadCloud className="w-8 h-8 text-gray-400" />
-              <div className="space-y-0.5">
-                <p className="text-xs font-medium text-gray-700">
-                  {file ? file.name : "Click or drag document to upload"}
-                </p>
-                <p className="text-[11px] text-gray-400">PDF, PNG, or JPEG up to 10MB</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1">
-              <label htmlFor="claimedIssuerName" className="text-xs font-semibold text-gray-700">Claimed Issuing Institution *</label>
-              <input
-                id="claimedIssuerName"
-                name="claimedIssuerName"
-                type="text"
-                required
-                value={claimedIssuerName}
-                onChange={(e) => setClaimedIssuerName(e.target.value)}
-                placeholder="e.g. Acme University"
-                className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label htmlFor="credentialType" className="text-xs font-semibold text-gray-700">Credential Type *</label>
-              <select
-                id="credentialType"
-                name="credentialType"
-                value={credentialType}
-                onChange={(e) => setCredentialType(e.target.value)}
-                className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-              >
-                <option value="degree">Degree / Diploma</option>
-                <option value="certificate">Certificate</option>
-                <option value="transcript">Transcript</option>
-                <option value="license">Professional License</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label htmlFor="credentialTitle" className="text-xs font-semibold text-gray-700">Credential Title *</label>
-            <input
-              id="credentialTitle"
-              name="credentialTitle"
-              type="text"
-              required
-              value={credentialTitle}
-              onChange={(e) => setCredentialTitle(e.target.value)}
-              placeholder="e.g. Bachelor of Science in Computer Science"
-              className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1">
-              <label htmlFor="issueDate" className="text-xs font-semibold text-gray-700">Conferral / Issue Date</label>
-              <input
-                id="issueDate"
-                name="issueDate"
-                type="date"
-                value={issueDate}
-                onChange={(e) => setIssueDate(e.target.value)}
-                className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label htmlFor="certificateNumber" className="text-xs font-semibold text-gray-700">Certificate / Document ID</label>
-              <input
-                id="certificateNumber"
-                name="certificateNumber"
-                type="text"
-                value={certificateNumber}
-                onChange={(e) => setCertificateNumber(e.target.value)}
-                placeholder="e.g. ACM-2023-9988 or 609H7DXP5WJC"
-                className="w-full px-3 py-2 bg-surface border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-              />
-            </div>
-          </div>
-
-          {/* Privacy & Public Verification Notice */}
-          <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl flex items-start gap-2.5 text-blue-900 text-xs">
-            <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-            <p className="leading-relaxed">
-              If the claimed issuing institution maintains a public verification registry (such as Coursera), Provenance may query its public verification page using credential codes found in the document to cross-reference details.
-            </p>
-          </div>
-
-          <button
-            type="submit"
-            disabled={uploading}
-            className="w-full py-3 bg-accent hover:bg-accent-hover text-white text-sm font-semibold rounded-xl shadow-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {uploading ? (
-              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <>
-                <ShieldCheck className="w-5 h-5" />
-                <span>Submit for Deterministic Analysis</span>
-              </>
-            )}
-          </button>
-        </form>
-      ) : (
-        /* Analysis Results View */
-        <div className="space-y-6">
-          {/* Severity Banner */}
-          {hasReviewRecommended ? (
-            <div className="p-4 bg-amber-50 border border-amber-300 rounded-xl flex items-start gap-3 text-amber-900 shadow-sm">
-              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-              <div className="space-y-1.5 flex-1">
-                <div>
-                  <h4 className="text-sm font-bold">Review Recommended</h4>
-                  <p className="text-xs text-amber-700">
-                    Deterministic analysis detected signals that may warrant human reviewer attention. Review the extracted facts below.
-                  </p>
-                </div>
-                <div className="pt-1.5 border-t border-amber-200 text-[11px] font-medium text-amber-800">
-                  This reflects automated file checks only. It is not a verification — only {claimedIssuerName.trim() || "the issuing institution"} confirming this credential makes it verified.
-                </div>
-              </div>
-            </div>
-          ) : hasInconclusive ? (
-            <div className="p-4 bg-blue-50 border border-blue-300 rounded-xl flex items-start gap-3 text-blue-900 shadow-sm">
-              <HelpCircle className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-              <div className="space-y-1.5 flex-1">
-                <div>
-                  <h4 className="text-sm font-bold">Analysis Inconclusive</h4>
-                  <p className="text-xs text-blue-700">
-                    Document scanned with low OCR confidence or image-only structure. Institutional verification is recommended.
-                  </p>
-                </div>
-                <div className="pt-1.5 border-t border-blue-200 text-[11px] font-medium text-blue-800">
-                  This reflects automated file checks only. It is not a verification — only {claimedIssuerName.trim() || "the issuing institution"} confirming this credential makes it verified.
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-xl flex items-start gap-3 text-emerald-900 shadow-sm">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-              <div className="space-y-1.5 flex-1">
-                <div>
-                  <h4 className="text-sm font-bold">Deterministic Analysis Complete — Low Concern</h4>
-                  <p className="text-xs text-emerald-700">
-                    All automated structural checks passed with no anomalies detected.
-                  </p>
-                </div>
-                <div className="pt-1.5 border-t border-emerald-200 text-[11px] font-medium text-emerald-800">
-                  This reflects automated file checks only. It is not a verification — only {claimedIssuerName.trim() || "the issuing institution"} confirming this credential makes it verified.
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Extracted Signals Breakdown */}
-          <div className="p-6 sm:p-8 bg-surface-card rounded-2xl border border-gray-200 shadow-sm space-y-6">
-            <div className="space-y-1">
-              <h2 className="text-lg font-bold text-primary flex items-center gap-2">
-                <Layers className="w-5 h-5 text-accent" />
-                <span>Deterministic Signal Inspection</span>
-              </h2>
-              <p className="text-xs text-gray-500">
-                Signals represent factual properties extracted from the document bytes, not subjective verdicts.
-              </p>
-            </div>
-
-            <div className="space-y-4">
-              {signals.length === 0 ? (
-                <p className="text-xs text-gray-400 italic">No automated anomaly signals generated for this document.</p>
-              ) : (
-                signals.map((sig) => {
-                  const isWarning = sig.severity === "review_recommended";
-                  const isInconclusive = sig.severity === "inconclusive";
-
-                  return (
-                    <div
-                      key={sig.id}
-                      className={`p-4 rounded-xl border space-y-2 ${
-                        isWarning
-                          ? "bg-amber-50/50 border-amber-200"
-                          : isInconclusive
-                          ? "bg-blue-50/50 border-blue-200"
-                          : "bg-surface border-gray-200"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold font-mono uppercase text-gray-700">
-                          {sig.signalType.replace(/_/g, " ")}
-                        </span>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                          isWarning
-                            ? "bg-amber-100 text-amber-800"
-                            : isInconclusive
-                            ? "bg-blue-100 text-blue-800"
-                            : "bg-emerald-100 text-emerald-800"
-                        }`}>
-                          {sig.severity.replace(/_/g, " ")}
-                        </span>
-                      </div>
-
-                      {/* Fact */}
-                      <div className="text-xs space-y-0.5">
-                        <span className="font-semibold text-gray-900">Extracted Fact: </span>
-                        <span className="text-gray-700">{sig.signalValue.fact || JSON.stringify(sig.signalValue)}</span>
-                      </div>
-
-                      {/* Disclaimer */}
-                      {sig.signalValue.disclaimer && (
-                        <div className="text-[11px] text-gray-500 italic flex items-start gap-1 pt-1 border-t border-gray-100">
-                          <Info className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-0.5" />
-                          <span>{sig.signalValue.disclaimer}</span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
+    <Page title="Add a degree" lede="A photo or PDF is enough. We look for signs of editing, then you ask the institution to confirm it." narrow>
+      {error && <Notice tone="bad">{error}</Notice>}
+      {(canFetch || locker || fetching) && (
+        <section className={s.reader} aria-labelledby="locker-title">
+          <h2 id="locker-title">From DigiLocker</h2>
+          {locker ? (
+            <>
+              <p role="status" className={s.soft}>{locker.documents.length ? "Choose one. We don’t list Aadhaar, PAN or driving papers." : "There is no degree or certificate we can use in what you shared."}</p>
+              {locker.documents.length > 0 && (
+                <ul className={s.rows}>
+                  {locker.documents.map((d) => (
+                    <li key={d.uri}>
+                      <div className={s.what}><strong>{d.name}</strong><p>{d.issuer}</p></div>
+                      <button type="button" onClick={() => take(d)} disabled={fetching} className={s.plain}>Use this<span className="sr-only">: {d.name}</span></button>
+                    </li>
+                  ))}
+                </ul>
               )}
-            </div>
+            </>
+          ) : receipt ? <p role="status" className={s.soft}>{file?.name} is in the form below. Check the details, then save it. We’ve signed out of DigiLocker.</p> : (
+            <>
+              <button type="button" onClick={openLocker} disabled={fetching} aria-describedby="locker-hint" className={s.plain}>{fetching ? "Opening DigiLocker…" : "Get it from DigiLocker"}</button>
+              <p id="locker-hint" className={s.soft}>Optional. You choose there what to share. We take only the document you pick, and your institution still has to confirm it.</p>
+            </>
+          )}
+        </section>
+      )}
+      <form onSubmit={upload} className={s.form}>
+        <div className={s.field}>
+          <label htmlFor="documentFile">The document</label>
+          <div className={s.drop} data-over={over} onDragEnter={() => setOver(true)} onDragLeave={() => setOver(false)} onDrop={() => setOver(false)}>
+            <b>{file ? file.name : "Choose a file, or drop it here"}</b>
+            <span className={s.soft}>{file ? "Choose again to replace it" : "PDF, PNG or JPEG, up to 10 MB"}</span>
+            <input id="documentFile" name="documentFile" type="file" accept=".pdf,.png,.jpg,.jpeg" required={!file} onChange={(e) => choose(e.target.files?.[0] ?? null)} />
           </div>
-
-          {/* Action Row */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-6 bg-surface-card rounded-2xl border border-gray-200 shadow-sm">
-            <div className="space-y-0.5 text-center sm:text-left">
-              <h4 className="text-sm font-bold text-primary">Request Formal Institutional Attestation</h4>
-              <p className="text-xs text-gray-500">
-                Request institutional attestation for this credential. If {claimedIssuerName.trim() || "the named institution"} is registered on Provenance, they will review your submission and record an immutable entry on their hash chain. For unregistered institutions, an invitation is sent to join the platform.
-              </p>
-            </div>
-
-            {verificationRequested ? (
-              <span className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Verification Requested</span>
-              </span>
-            ) : (
-              <button
-                onClick={handleRequestVerification}
-                disabled={requestingVerification}
-                className="px-5 py-2.5 bg-accent hover:bg-accent-hover text-white text-xs font-bold rounded-xl shadow-sm transition-colors flex items-center gap-2 disabled:opacity-50 whitespace-nowrap"
-              >
-                {requestingVerification ? (
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    <span>Request Verification</span>
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-
-          <div className="flex justify-center">
-            <Link
-              href="/dashboard"
-              className="text-xs font-semibold text-accent hover:underline flex items-center gap-1"
-            >
-              <span>Return to Candidate Dashboard</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+          <div className={`${s.plain} ${s.photo}`}>
+            Take a photo
+            <input type="file" accept="image/*" capture="environment" aria-label="Take a photo of the document" onChange={takePhoto} />
           </div>
         </div>
-      )}
-    </div>
+        {canRead && file && (
+          <div className={s.reader}>
+            <button type="button" onClick={fillIn} disabled={reading || busy} aria-describedby="reader-hint" className={s.plain}>{reading ? "Reading…" : "Fill in the form from this file"}</button>
+            <p id="reader-hint" className={s.soft}>Optional. This sends the file to Google’s Gemini, which reads it for you. It isn’t a check, and we don’t keep its answer.</p>
+            <p role="status">{read}</p>
+          </div>
+        )}
+        <Field id="claimedIssuerName" label="Who awarded it?" hint="Use the full official name, so we can match it.">
+          <input required maxLength={200} value={institution} onChange={(e) => setInstitution(e.target.value)} />
+        </Field>
+        <Field id="credentialTitle" label="What is it called?" hint="As printed, for example Bachelor of Science in Physics.">
+          <input required maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} />
+        </Field>
+        <div className={s.pair}>
+          <Field id="credentialType" label="Kind">
+            <select value={kind} onChange={(e) => setKind(e.target.value)}>{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          </Field>
+          <Field id="issueDate" label="Date awarded (optional)">
+            <input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
+          </Field>
+        </div>
+        <Field id="certificateNumber" label="Certificate number or badge link (optional)" hint="As printed on the document, or the link to your badge on Credly or Accredible.">
+          <input maxLength={200} autoComplete="off" value={number} onChange={(e) => setNumber(e.target.value)} />
+        </Field>
+        <p className={s.soft}>If you give a Credly or Accredible link, we look the badge up there and compare the name. For Coursera, we may use a code from your document.</p>
+        <button type="submit" disabled={busy} className={s.button}>{busy ? "Uploading…" : "Save and check the file"}</button>
+      </form>
+    </Page>
   );
 }

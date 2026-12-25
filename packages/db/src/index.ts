@@ -6,7 +6,10 @@ declare global {
   var __prisma: PrismaClient | undefined;
 }
 
-export const prisma = global.__prisma || new PrismaClient();
+export const prisma = global.__prisma || new PrismaClient({
+  // The long format quotes query values, which would put personal data in logs and error reports.
+  errorFormat: process.env.NODE_ENV === "production" ? "minimal" : "colorless",
+});
 
 if (process.env.NODE_ENV !== "production") {
   global.__prisma = prisma;
@@ -20,6 +23,16 @@ export async function hashPassword(plainPassword: string): Promise<string> {
 
 export async function comparePassword(plainPassword: string, passwordHash: string): Promise<boolean> {
   return bcrypt.compare(plainPassword, passwordHash);
+}
+
+/** Signs a user out everywhere and forgets their passkeys, so the next sign-in sets up a new one. */
+export async function clearSecondStep(userId: string): Promise<void> {
+  const where = { userId };
+  await prisma.$transaction([
+    prisma.session.deleteMany({ where }),
+    prisma.passkey.deleteMany({ where }),
+    prisma.recoveryCode.deleteMany({ where }),
+  ]);
 }
 
 export * from "@prisma/client";

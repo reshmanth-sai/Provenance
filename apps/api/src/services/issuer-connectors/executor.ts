@@ -1,44 +1,9 @@
 import crypto from "crypto";
 import { prisma } from "@provenance/db";
-import { IssuerConnector, ConnectorLookupResult, ConnectorLookupOutcome, CodeSource } from "./types.js";
+import { About, IssuerConnector, ConnectorLookupResult, ConnectorLookupOutcome, CodeSource } from "./types.js";
 import { SignalItem } from "../analysis-pipeline.js";
-
-/**
- * Matches a parsed name against a candidate's profile name using
- * word-boundary and normalized token comparison.
- */
-export function compareNames(parsedName: string, candidateName: string): boolean {
-  if (!parsedName || !candidateName) return false;
-
-  const normalize = (s: string) =>
-    s
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9\s]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-
-  const normParsed = normalize(parsedName);
-  const normCandidate = normalize(candidateName);
-
-  if (normParsed === normCandidate) return true;
-
-  const parsedTokens = normParsed.split(" ").filter((t) => t.length >= 2);
-  const candidateTokens = normCandidate.split(" ").filter((t) => t.length >= 2);
-
-  if (parsedTokens.length === 0 || candidateTokens.length === 0) return false;
-
-  // Check if all tokens of candidate name appear in parsed name or vice versa
-  const allCandidateInParsed = candidateTokens.every((t) =>
-    new RegExp(`\\b${t}\\b`, "i").test(normParsed)
-  );
-  const allParsedInCandidate = parsedTokens.every((t) =>
-    new RegExp(`\\b${t}\\b`, "i").test(normCandidate)
-  );
-
-  return allCandidateInParsed || allParsedInCandidate;
-}
+import { log } from "../../lib/log.js";
+import { compareNames } from "../holder.js";
 
 export interface RequestBudget {
   outboundRequestCount: number;
@@ -63,7 +28,7 @@ export async function executeIssuerLookup(params: {
 
   // Control 1: Global kill switch
   if (process.env.ISSUER_LOOKUP_ENABLED === "false") {
-    console.log(`[ISSUER-LOOKUP] Skipped: ISSUER_LOOKUP_ENABLED is set to false`);
+    log.info(`[ISSUER-LOOKUP] Skipped: ISSUER_LOOKUP_ENABLED is set to false`);
     return {
       outcome: "unavailable",
       httpStatus: null,
@@ -74,7 +39,7 @@ export async function executeIssuerLookup(params: {
 
   // Control 2: Pre-request strict code validation
   if (!connector.codePattern.test(code)) {
-    console.warn(`[ISSUER-LOOKUP] Rejected: Code '${code}' failed pre-request pattern validation`);
+    log.warn(`[ISSUER-LOOKUP] Rejected: the code failed pre-request pattern validation`);
     return {
       outcome: "unavailable",
       httpStatus: null,
@@ -83,20 +48,22 @@ export async function executeIssuerLookup(params: {
     };
   }
 
-  // Control 3: 24-hour cache check to prevent redundant outbound traffic
+  // Control 3: 24-hour cache check to prevent redundant outbound traffic. Only for "not found": whether a name
+  // matches depends on who is asking, so an earlier person's answer must never be reused for someone else.
   const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
   try {
     const cached = await prisma.issuerLookup.findFirst({
       where: {
         connectorId: connector.id,
         code,
+        outcome: "code_not_found",
         checkedAt: { gte: twentyFourHoursAgo },
       },
       orderBy: { checkedAt: "desc" },
     });
 
     if (cached) {
-      console.log(`[ISSUER-LOOKUP] Cache hit for ${connector.id}:${code} (outcome: ${cached.outcome}, checkedAt: ${cached.checkedAt.toISOString()})`);
+      log.info(`[ISSUER-LOOKUP] Cache hit for ${connector.id} (outcome: ${cached.outcome}, checkedAt: ${cached.checkedAt.toISOString()})`);
       if (documentId) {
         try {
           await prisma.issuerLookup.create({
@@ -104,31 +71,31 @@ export async function executeIssuerLookup(params: {
               documentId,
               connectorId: connector.id,
               code,
-              codeSource: cached.codeSource || codeSource,
+              codeSource,
               outcome: cached.outcome,
               httpStatus: cached.httpStatus,
               rawNameHash: cached.rawNameHash,
             },
           });
         } catch (saveErr) {
-          console.warn("[ISSUER-LOOKUP] Error recording cached IssuerLookup record:", saveErr);
+          log.warn("[ISSUER-LOOKUP] Error recording cached IssuerLookup record:", saveErr);
         }
       }
       return {
         outcome: cached.outcome as ConnectorLookupOutcome,
         httpStatus: cached.httpStatus,
         rawNameHash: cached.rawNameHash,
-        codeSource: (cached.codeSource as CodeSource) || codeSource,
-        signal: buildSignal(cached.outcome as ConnectorLookupOutcome, connector, code, (cached.codeSource as CodeSource) || codeSource),
+        codeSource,
+        signal: buildSignal(cached.outcome as ConnectorLookupOutcome, connector, code, codeSource),
       };
     }
   } catch (dbErr) {
-    console.warn("[ISSUER-LOOKUP] Cache lookup error:", dbErr);
+    log.warn("[ISSUER-LOOKUP] Cache lookup error:", dbErr);
   }
 
   // Budget Enforcement: Check if outbound request budget is exhausted
   if (budget && budget.outboundRequestCount >= budget.maxOutboundRequests) {
-    console.warn(`[ISSUER-LOOKUP] Outbound request budget exhausted (${budget.outboundRequestCount}/${budget.maxOutboundRequests}). Skipping network request for '${code}'`);
+    log.warn(`[ISSUER-LOOKUP] Outbound request budget exhausted (${budget.outboundRequestCount}/${budget.maxOutboundRequests}). Skipping network request`);
     return {
       outcome: "unavailable",
       httpStatus: null,
@@ -142,6 +109,7 @@ export async function executeIssuerLookup(params: {
   let lastHttpStatus: number | null = null;
   let rawNameHash: string | null = null;
   let matchedTemplate: string | undefined = undefined;
+  let about: About = {};
 
   // Control 4: Sequential requests capped at 3 path templates, short-circuiting on decisive outcome
   const templatesToTry = connector.pathTemplates.slice(0, 3);
@@ -149,7 +117,7 @@ export async function executeIssuerLookup(params: {
   for (const template of templatesToTry) {
     // Check budget before attempting next template
     if (budget && budget.outboundRequestCount >= budget.maxOutboundRequests) {
-      console.warn(`[ISSUER-LOOKUP] Outbound request budget limit reached (${budget.outboundRequestCount}/${budget.maxOutboundRequests})`);
+      log.warn(`[ISSUER-LOOKUP] Outbound request budget limit reached (${budget.outboundRequestCount}/${budget.maxOutboundRequests})`);
       break;
     }
 
@@ -162,21 +130,20 @@ export async function executeIssuerLookup(params: {
     while (redirectHops <= maxHops) {
       // Control 5: Host and HTTPS scheme assertion on EVERY hop
       if (currentUrl.host !== connector.host || currentUrl.protocol !== "https:") {
-        console.warn(`[ISSUER-LOOKUP] SSRF safety violation: destination '${currentUrl.host}' does not match connector host '${connector.host}' or protocol '${currentUrl.protocol}'`);
+        log.warn(`[ISSUER-LOOKUP] SSRF safety violation: destination '${currentUrl.host}' does not match connector host '${connector.host}' or protocol '${currentUrl.protocol}'`);
         finalOutcome = "unavailable";
         break;
       }
 
       // Check budget before dispatching HTTP request
       if (budget && budget.outboundRequestCount >= budget.maxOutboundRequests) {
-        console.warn(`[ISSUER-LOOKUP] Outbound request budget limit reached before hop ${redirectHops + 1}`);
+        log.warn(`[ISSUER-LOOKUP] Outbound request budget limit reached before hop ${redirectHops + 1}`);
         finalOutcome = "unavailable";
         break;
       }
 
-      // Control 6: 5-second timeout via AbortController
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      // Control 6: 5 seconds for the whole answer, not only its start
+      const signal = AbortSignal.timeout(5000);
       const startTime = Date.now();
 
       let response: Response;
@@ -193,35 +160,39 @@ export async function executeIssuerLookup(params: {
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
           },
           redirect: "manual",
-          signal: controller.signal,
+          signal,
         });
       } catch (reqErr: any) {
-        clearTimeout(timeoutId);
         const durationMs = Date.now() - startTime;
-        console.warn(`[ISSUER-LOOKUP] Request error for ${currentUrl.pathname}: ${reqErr?.message || reqErr} (${durationMs}ms)`);
+        log.warn(`[ISSUER-LOOKUP] Request error for ${template}: ${reqErr?.message || reqErr} (${durationMs}ms)`);
         break;
       }
 
-      clearTimeout(timeoutId);
       const durationMs = Date.now() - startTime;
       lastHttpStatus = response.status;
 
       // Control 8: Safe request logging (never log response bodies or private identifiers)
-      console.log(`[ISSUER-LOOKUP] ${new Date().toISOString()} | Host: ${connector.host} | Path: ${currentUrl.pathname} | Code: ${code} (${codeSource}) | Status: ${response.status} | Duration: ${durationMs}ms | Hop: ${redirectHops + 1} | Budget: ${budget ? `${budget.outboundRequestCount}/${budget.maxOutboundRequests}` : 'N/A'}`);
+      log.info(`[ISSUER-LOOKUP] ${new Date().toISOString()} | Host: ${connector.host} | Path: ${template} | Code source: ${codeSource} | Status: ${response.status} | Duration: ${durationMs}ms | Hop: ${redirectHops + 1} | Budget: ${budget ? `${budget.outboundRequestCount}/${budget.maxOutboundRequests}` : 'N/A'}`);
 
       // Handle Redirect (3xx) — Follow ONLY if same-host and under hop limit
       if (response.status >= 300 && response.status < 400) {
         const locationHeader = response.headers.get("location");
         if (!locationHeader) {
-          console.warn(`[ISSUER-LOOKUP] Redirect ${response.status} missing Location header`);
+          log.warn(`[ISSUER-LOOKUP] Redirect ${response.status} missing Location header`);
           break;
         }
 
-        const nextUrl = new URL(locationHeader, currentUrl);
+        let nextUrl: URL;
+        try {
+          nextUrl = new URL(locationHeader, currentUrl);
+        } catch {
+          log.warn(`[ISSUER-LOOKUP] Redirect ${response.status} has an unparseable Location header`);
+          break;
+        }
 
         // Re-assert exact host equality and https
         if (nextUrl.host !== connector.host || nextUrl.protocol !== "https:") {
-          console.warn(`[ISSUER-LOOKUP] Aborting redirect to foreign destination: ${nextUrl.toString()}`);
+          log.warn(`[ISSUER-LOOKUP] Aborting redirect to foreign destination: ${nextUrl.host}`);
           finalOutcome = "unavailable";
           break;
         }
@@ -229,7 +200,7 @@ export async function executeIssuerLookup(params: {
         currentUrl = nextUrl;
         redirectHops++;
         if (redirectHops > maxHops) {
-          console.warn(`[ISSUER-LOOKUP] Exceeded maximum redirect hop limit (${maxHops})`);
+          log.warn(`[ISSUER-LOOKUP] Exceeded maximum redirect hop limit (${maxHops})`);
           break;
         }
         continue;
@@ -242,12 +213,14 @@ export async function executeIssuerLookup(params: {
       }
 
       if (response.status === 200) {
-        // Control 9: Response body reading capped at 512KB
-        const arrayBuf = await response.arrayBuffer();
-        const cappedBuf = Buffer.from(arrayBuf).subarray(0, 512 * 1024);
-        const html = cappedBuf.toString("utf8");
-
-        const parseRes = connector.parseResponse(html, code);
+        // Control 9: no more than 512KB is downloaded
+        let parseRes: ReturnType<IssuerConnector["parseResponse"]>;
+        try {
+          parseRes = connector.parseResponse(await readStart(response), code);
+        } catch (error) {
+          log.warn(`[ISSUER-LOOKUP] Unreadable answer for ${template}: ${(error as Error).name}`); // its message can quote the page
+          break;
+        }
 
         if (parseRes.notFound) {
           finalOutcome = "code_not_found";
@@ -260,6 +233,7 @@ export async function executeIssuerLookup(params: {
 
           finalOutcome = nameMatches ? "name_match" : "name_mismatch";
           matchedTemplate = template;
+          about = parseRes;
           break;
         } else {
           // Failure to parse a name MUST degrade to unavailable, NEVER to name_mismatch
@@ -294,7 +268,7 @@ export async function executeIssuerLookup(params: {
         },
       });
     } catch (saveErr) {
-      console.warn("[ISSUER-LOOKUP] Error saving IssuerLookup record:", saveErr);
+      log.warn("[ISSUER-LOOKUP] Error saving IssuerLookup record:", saveErr);
     }
   }
 
@@ -304,7 +278,41 @@ export async function executeIssuerLookup(params: {
     rawNameHash,
     codeSource,
     matchedTemplate,
-    signal: buildSignal(finalOutcome, connector, code, codeSource),
+    signal: buildSignal(finalOutcome, connector, code, codeSource, about),
+  };
+}
+
+const LARGEST = 512 * 1024;
+async function readStart(response: Response): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size >= LARGEST) break; // leaving the loop closes the connection
+  }
+  return Buffer.concat(chunks).subarray(0, LARGEST).toString("utf8");
+}
+
+/** Badge sites often don't check who anyone is, so even a match is only a pointer for the reviewer. */
+function badgeSignal(outcome: ConnectorLookupOutcome, { displayName }: IssuerConnector, { title, by, expires }: About): SignalItem {
+  if (outcome === "code_not_found") {
+    return {
+      signalType: "badge_not_found",
+      signalValue: { fact: `${displayName} has no public badge at the link that was given.`, disclaimer: "The holder may have hidden it, or the link may have a mistake in it. A withdrawn badge can disappear too." },
+      severity: "review_recommended",
+    };
+  }
+  const what = title ? `The badge is “${title}”${by ? `, issued by ${by}` : ""}.` : `${displayName} doesn’t say here what it is for, so open the link to see.`;
+  const until = expires ? ` It has an end date: ${expires.slice(0, 10)}.` : "";
+  const same = outcome === "name_match";
+  return {
+    signalType: same ? "badge_name_match" : "badge_name_mismatch",
+    signalValue: {
+      fact: `The badge at the ${displayName} link carries ${same ? "the same name as this person’s profile" : "a different name from this person’s profile"}. ${what}${until}`,
+      disclaimer: same ? "Compare it with the document: a badge for something else can carry the same name. This doesn’t confirm the degree." : "Name changes, spelling in another alphabet and a different name order can cause this in genuine cases.",
+    },
+    severity: same ? "low_concern" : "review_recommended",
   };
 }
 
@@ -315,8 +323,10 @@ export function buildSignal(
   outcome: ConnectorLookupOutcome,
   connector: IssuerConnector,
   code: string,
-  codeSource: CodeSource = "candidate_entered"
+  codeSource: CodeSource = "candidate_entered",
+  about: About = {}
 ): SignalItem | undefined {
+  if (connector.codeIn && outcome !== "unavailable") return badgeSignal(outcome, connector, about);
   switch (outcome) {
     case "name_match":
       return {

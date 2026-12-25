@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { prisma } from "@provenance/db";
+import type { prisma } from "@provenance/db";
 
 /**
  * Deterministically serializes any JavaScript object or primitive into a stable JSON string.
@@ -29,119 +29,170 @@ export function sha256(data: string): string {
   return crypto.createHash("sha256").update(data, "utf8").digest("hex");
 }
 
-/**
- * Appends a new immutable event to an issuer's tamper-evident hash chain.
- * Uses PostgreSQL advisory transaction locking to serialize concurrent writes per issuer.
- */
-export async function appendChainEvent(
-  issuerId: string,
-  credentialId: string,
-  eventType: "issued" | "verified" | "rejected" | "revoked",
-  canonicalData: object,
-  actorUserId: string
-) {
-  return prisma.$transaction(async (tx) => {
-    // Acquire PostgreSQL advisory transaction lock on hashtext(issuerId) for per-issuer serialization
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${issuerId}))`;
+export type ChainEventType = "issued" | "verified" | "rejected" | "revoked";
 
-    // Query the latest chain tip for this issuer
-    const tip: any[] = await tx.$queryRaw`
-      SELECT "contentHash" FROM "CredentialEvent"
-      WHERE "issuerId" = ${issuerId}
-      ORDER BY "createdAt" DESC, "id" DESC
-      LIMIT 1
-      FOR UPDATE
-    `;
+/** The client passed to an interactive prisma.$transaction callback. */
+export type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
-    const prevHash: string | null = tip.length > 0 && tip[0]?.contentHash ? tip[0].contentHash : null;
-    const contentHash = sha256(deterministicSerialize(canonicalData));
+export const CURRENT_HASH_VERSION = 3;
+const KNOWN_HASH_VERSIONS = new Set([1, 2, 3]);
 
-    return tx.credentialEvent.create({
-      data: {
-        credentialId,
-        issuerId,
-        eventType,
-        canonicalData: canonicalData as any,
-        contentHash,
-        prevHash,
-        createdBy: actorUserId,
-      },
-    });
-  });
+export interface HashableEntry {
+  hashVersion: number;
+  seq: number;
+  prevHash: string | null;
+  issuerId: string;
+  credentialId: string;
+  eventType: string;
+  createdBy: string;
+  canonicalData: unknown;
 }
 
+/**
+ * The text a v3 entry's hash is made from. The check page publishes it, so a browser can redo the hash itself.
+ * Line 2 holds only what that page may show. Line 3 seals the rest (account ids, notes, certificate number); the random
+ * ids in there keep anyone from guessing it.
+ */
+export function entryText(entry: HashableEntry): string {
+  const data = entry.canonicalData as Record<string, unknown>;
+  const shown = deterministicSerialize({
+    seq: entry.seq,
+    prevHash: entry.prevHash,
+    issuerId: entry.issuerId,
+    credentialId: entry.credentialId,
+    eventType: entry.eventType,
+    title: data.credentialTitle ?? null,
+    type: data.credentialType ?? null,
+    year: typeof data.issueDate === "string" ? Number(data.issueDate.slice(0, 4)) : null,
+    holderHash: data.holderHash ?? null,
+  });
+  return `provenance entry v3\n${shown}\n${sha256(deterministicSerialize({ createdBy: entry.createdBy, data }))}`;
+}
+
+/**
+ * Hash of one chain entry.
+ * v1 (legacy rows): SHA-256 of the canonical data only, so it did not commit to its position.
+ * v2: covers every column a verifier relies on (position, previous hash, issuer, credential,
+ *     event type, author) plus the canonical data, so editing any of them, or any earlier
+ *     entry, breaks the chain.
+ * v3: covers the same, in two parts, so one entry can be proved without showing its private details.
+ */
+export function computeEntryHash(entry: HashableEntry): string {
+  if (entry.hashVersion === 3) return sha256(entryText(entry));
+  const data = deterministicSerialize(entry.canonicalData);
+  if (entry.hashVersion === 1) return sha256(data);
+  if (entry.hashVersion !== 2) throw new Error(`Unknown hashVersion ${entry.hashVersion}`);
+  const header = deterministicSerialize({
+    v: 2,
+    seq: entry.seq,
+    prevHash: entry.prevHash,
+    issuerId: entry.issuerId,
+    credentialId: entry.credentialId,
+    eventType: entry.eventType,
+    createdBy: entry.createdBy,
+  });
+  return sha256(`provenance-chain\n${header}\n${data}`);
+}
+
+/** Serialize writers per issuer so two appends can never read the same tip (64-bit lock key). Held until the transaction ends. */
+export const lockChain = (tx: TxClient, issuerId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${issuerId}, 0))`;
+
+/**
+ * Appends events to an issuer's chain, in order. Must run inside the caller's transaction so the
+ * events and the status changes they record commit together or not at all.
+ */
+export async function appendChainEvents(
+  tx: TxClient,
+  issuerId: string,
+  eventType: ChainEventType,
+  entries: Array<{ credentialId: string; canonicalData: object }>,
+  actorUserId: string
+) {
+  await lockChain(tx, issuerId);
+
+  const tip = await tx.credentialEvent.findFirst({
+    where: { issuerId },
+    orderBy: { seq: "desc" },
+    select: { seq: true, contentHash: true },
+  });
+
+  let seq = tip?.seq ?? 0;
+  let prevHash = tip?.contentHash ?? null;
+  const data = entries.map(({ credentialId, canonicalData }) => {
+    const entry = { hashVersion: CURRENT_HASH_VERSION, seq: ++seq, prevHash, issuerId, credentialId, eventType, createdBy: actorUserId, canonicalData };
+    prevHash = computeEntryHash(entry);
+    return { ...entry, canonicalData: canonicalData as any, contentHash: prevHash };
+  });
+  return tx.credentialEvent.createManyAndReturn({ data });
+}
+
+export const appendChainEvent = async (tx: TxClient, issuerId: string, credentialId: string, eventType: ChainEventType, canonicalData: object, actorUserId: string) =>
+  (await appendChainEvents(tx, issuerId, eventType, [{ credentialId, canonicalData }], actorUserId))[0];
+
+export type ChainCheck = "valid" | "modified" | "depends_on_invalid" | "rewritten";
+
 export interface VerifyChainResult {
-  events: Array<{
-    id: string;
-    eventType: string;
-    result: "valid" | "modified" | "depends_on_invalid";
-  }>;
+  events: Array<{ id: string; eventType: string; result: ChainCheck }>;
   chainValid: boolean;
   firstBreak: string | null;
 }
 
 /**
- * Verifies the integrity of an issuer's hash chain.
- * Recomputes content hashes from canonicalData and checks prevHash linkage.
+ * Checks a chain given its events in seq order. Pure, so it can be tested without a database.
+ * An entry is "modified" if its hash does not recompute, its prevHash does not point at the
+ * previous entry, or its seq is out of order; everything after the first break is suspect.
  */
-export async function verifyChain(issuerId: string): Promise<VerifyChainResult> {
-  const events = await prisma.credentialEvent.findMany({
-    where: { issuerId },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-
-  const results: Array<{
-    id: string;
-    eventType: string;
-    result: "valid" | "modified" | "depends_on_invalid";
-  }> = [];
-
-  let chainValid = true;
+export function verifyEvents(
+  events: Array<HashableEntry & { id: string; contentHash: string }>
+): VerifyChainResult {
+  const results: VerifyChainResult["events"] = [];
   let firstBreak: string | null = null;
   let expectedPrevHash: string | null = null;
-  let previousWasBroken = false;
+  let version = 1;
 
-  for (const event of events) {
-    if (previousWasBroken) {
-      results.push({
-        id: event.id,
-        eventType: event.eventType,
-        result: "depends_on_invalid",
-      });
-      continue;
+  events.forEach((event, index) => {
+    if (firstBreak) {
+      results.push({ id: event.id, eventType: event.eventType, result: "depends_on_invalid" });
+      return;
     }
+    // Versions only go up: relabelling a later entry as v1 (a "downgrade") would strip its position binding.
+    const versionOk = KNOWN_HASH_VERSIONS.has(event.hashVersion) && event.hashVersion >= version;
+    version = event.hashVersion;
+    const ok =
+      versionOk &&
+      event.seq === index + 1 &&
+      event.prevHash === expectedPrevHash &&
+      computeEntryHash(event) === event.contentHash;
 
-    // Check 1: Recompute contentHash from stored canonicalData
-    const recomputedHash = sha256(deterministicSerialize(event.canonicalData));
-    const contentHashMatches = recomputedHash === event.contentHash;
-
-    // Check 2: Verify prevHash matches previous event's contentHash
-    const prevHashMatches = event.prevHash === expectedPrevHash;
-
-    if (contentHashMatches && prevHashMatches) {
-      results.push({
-        id: event.id,
-        eventType: event.eventType,
-        result: "valid",
-      });
+    if (ok) {
       expectedPrevHash = event.contentHash;
+      results.push({ id: event.id, eventType: event.eventType, result: "valid" });
     } else {
-      chainValid = false;
-      if (!firstBreak) {
-        firstBreak = event.id;
-      }
-      previousWasBroken = true;
-      results.push({
-        id: event.id,
-        eventType: event.eventType,
-        result: "modified",
-      });
+      firstBreak = event.id;
+      results.push({ id: event.id, eventType: event.eventType, result: "modified" });
     }
-  }
+  });
 
+  return { events: results, chainValid: firstBreak === null, firstBreak };
+}
+
+/**
+ * Compares a chain that is valid by itself with its checkpoints, oldest first. Someone who controls the database can
+ * rebuild every hash, or drop the newest entries, and the chain alone still looks right. The checkpoints do not.
+ */
+export function againstCheckpoints(
+  result: VerifyChainResult,
+  events: Array<{ contentHash: string }>,
+  checkpoints: Array<{ seq: number; headHash: string }>,
+  newestIsSigned: boolean
+): VerifyChainResult {
+  const broken = checkpoints.findIndex((c, i) =>
+    events[c.seq - 1]?.contentHash !== c.headHash || (i === checkpoints.length - 1 && !newestIsSigned));
+  if (!result.chainValid || broken === -1) return result;
+  const trusted = checkpoints[broken - 1]?.seq ?? 0; // up to here the record still matches what was published
   return {
-    events: results,
-    chainValid,
-    firstBreak,
+    chainValid: false,
+    firstBreak: result.events[trusted]?.id ?? null, // null: the entries are gone
+    events: result.events.map((e, i) => (i < trusted ? e : { ...e, result: "rewritten" })),
   };
 }

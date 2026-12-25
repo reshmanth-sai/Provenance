@@ -13,7 +13,7 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("dark");
+  const [theme, setThemeState] = useState<Theme>("light");
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -22,11 +22,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     if (saved === "light" || saved === "dark") {
       setThemeState(saved);
       applyTheme(saved);
-    } else {
-      const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-      const initial = prefersDark ? "dark" : "dark"; // Default to dark for Provenance aesthetic
-      setThemeState(initial);
-      applyTheme(initial);
     }
   }, []);
 
@@ -37,12 +32,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } else {
       root.classList.remove("dark");
     }
+    // Phones colour the browser bar with this.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "dark" ? "#0C2732" : "#FCFDFC");
   };
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);
     localStorage.setItem("provenance-theme", newTheme);
-    applyTheme(newTheme);
+    // Fade the whole page at once where the browser can, instead of each part changing on its own.
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      document.startViewTransition(() => applyTheme(newTheme));
+    } else {
+      applyTheme(newTheme);
+    }
   };
 
   const toggleTheme = () => {
