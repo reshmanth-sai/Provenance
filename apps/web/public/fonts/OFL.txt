@@ -1,8 +1,9 @@
-Used in the PDF certificates. All three are under the SIL Open Font License 1.1.
+Used in the PDF certificates. All four are under the SIL Open Font License 1.1.
 
 caslon.ttf: Libre Caslon Display. Copyright 2012 The Libre Caslon Display Authors (https://github.com/impallari/Libre-Caslon-Display)
 sans.ttf: Instrument Sans, basic Latin only. Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
 wide.ttf: Noto Sans, cut down to Latin, Greek and Cyrillic. Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+devanagari.ttf: Tiro Devanagari Hindi. Copyright 2020 The Indigo Project Authors (https://github.com/TiroTypeworks/Indigo)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

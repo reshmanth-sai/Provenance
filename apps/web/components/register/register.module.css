@@ -1,7 +1,7 @@
 /* The signed-in side: a quiet official record. Lines and type, no cards. */
 .page { color: var(--ink); font-size: 17px; line-height: 1.5; padding: clamp(8px, 2vw, 28px) 0 72px; }
 .narrow { max-width: 680px; }
-.page h1, .page h2, .dialog h2 { font-family: var(--font-caslon), "Libre Caslon Text", Georgia, serif; font-weight: 400; text-wrap: balance; }
+.page h1, .page h2, .dialog h2 { font-family: var(--font-caslon), var(--font-hindi-serif), "Libre Caslon Text", Georgia, serif; font-weight: 400; text-wrap: balance; }
 .page h1 { font-size: clamp(38px, 5vw, 62px); line-height: 1.02; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .page h2 { font-size: 30px; line-height: 1.1; letter-spacing: -0.012em; }
 .page p { text-wrap: pretty; }

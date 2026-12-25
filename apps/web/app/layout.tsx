@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Instrument_Sans, JetBrains_Mono, Libre_Caslon_Display } from "next/font/google";
+import { Instrument_Sans, JetBrains_Mono, Libre_Caslon_Display, Noto_Sans_Devanagari, Tiro_Devanagari_Hindi } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "../context/AuthContext";
 import { ThemeProvider } from "../context/ThemeContext";
@@ -9,6 +9,10 @@ import LayoutContent from "../components/LayoutContent";
 
 const sans = Instrument_Sans({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 const caslon = Libre_Caslon_Display({ subsets: ["latin"], weight: "400", variable: "--font-caslon", display: "swap" });
+
+// For Hindi. A browser downloads these only when a page has Devanagari letters on it.
+const hindiSans = Noto_Sans_Devanagari({ subsets: ["devanagari"], variable: "--font-hindi-sans", display: "swap", preload: false });
+const hindiSerif = Tiro_Devanagari_Hindi({ subsets: ["devanagari"], weight: "400", variable: "--font-hindi-serif", display: "swap", preload: false });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
@@ -59,12 +63,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${sans.variable} ${caslon.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`${sans.variable} ${caslon.variable} ${jetbrainsMono.variable} ${hindiSans.variable} ${hindiSerif.variable}`}>
       <head>
         <script
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
+                // The layout does not know the address, so the server always writes "en".
+                if (/^\\/hi(\\/|$)/.test(location.pathname)) document.documentElement.lang = 'hi';
                 try {
                   var saved = localStorage.getItem('provenance-theme');
                   if (saved === 'dark') document.documentElement.classList.add('dark');

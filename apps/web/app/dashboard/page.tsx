@@ -30,10 +30,11 @@ async function makePdf(copy: SignedCopy, fingerprint: string | null) {
     if (!res.ok) throw new Error();
     return res.arrayBuffer();
   };
-  const parts = await Promise.all([import("../../lib/certificate"), font("caslon"), font("sans"), font("wide")])
+  const hindi = /\p{Script=Devanagari}/u.test(JSON.stringify([copy.name, copy.issuer.name, copy.credentialSubject]));
+  const parts = await Promise.all([import("../../lib/certificate"), font("caslon"), font("sans"), font("wide"), hindi ? font("devanagari") : undefined])
     .catch(() => { throw new Error("The PDF couldn’t be made just now. Check your connection and try again."); });
-  const [{ certificate }, caslon, sans, wide] = parts;
-  return (await certificate(copy, fingerprint, { caslon, sans, wide })) as Uint8Array<ArrayBuffer>;
+  const [{ certificate }, caslon, sans, wide, devanagari] = parts;
+  return (await certificate(copy, fingerprint, { caslon, sans, wide, devanagari })) as Uint8Array<ArrayBuffer>;
 }
 
 export default function CandidateDashboard() {

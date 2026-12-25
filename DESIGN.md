@@ -56,6 +56,12 @@ Light is a certificate on white paper. Dark is a passport cover, petrol cloth wi
 - Buttons say what they do: "Ask them to confirm", not "Submit".
 - Never show a name, answer or date the record does not support.
 
+### Hindi
+
+- The English sentence stays in the page: `t("Check it")`. Its Hindi goes in `apps/web/lib/hi/`: `shell.ts` (menu and footer, sent to everyone), `parts.ts` (interactive parts) or `pages.ts` (the rest). A missing sentence is a type error, and an unused one fails a test.
+- Keep names, degree titles and other recorded data as they were recorded.
+- Devanagari headings need more line height and no tightening. `home.module.css` sets both.
+
 ## Building with it
 
 - Signed-in screens use the kit in [`components/register`](apps/web/components/register/index.tsx): `Page`, `Field`, `Ask`, `Notice`, `Status`, `Empty`, `Waiting`. Add to it before styling something once.

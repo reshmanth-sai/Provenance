@@ -6,8 +6,8 @@
   --color-ink: var(--ink);
   --color-soft: var(--soft);
   --color-rule: var(--rule);
-  --font-sans: var(--font-sans), system-ui, sans-serif;
-  --font-caslon: var(--font-caslon), Georgia, serif;
+  --font-sans: var(--font-sans), var(--font-hindi-sans), system-ui, sans-serif;
+  --font-caslon: var(--font-caslon), var(--font-hindi-serif), Georgia, serif;
 }
 
 :root {

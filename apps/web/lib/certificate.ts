@@ -1,9 +1,10 @@
 import fontkit from "@pdf-lib/fontkit";
 import {
-  AFRelationship, LineCapStyle, LineJoinStyle, PDFDocument, PDFString, TextRenderingMode, lineTo, moveTo, popGraphicsState, pushGraphicsState, rgb,
-  setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, setTextRenderingMode, stroke, type PDFFont,
+  AFRelationship, LineCapStyle, LineJoinStyle, PDFDocument, PDFString, TextRenderingMode, appendBezierCurve, closePath, fill, lineTo, moveTo, popGraphicsState, pushGraphicsState, rgb,
+  setFillingColor, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, setTextRenderingMode, stroke, type PDFFont, type PDFOperator,
 } from "pdf-lib";
 import encodeQR from "qr";
+import type { Font } from "fontkit";
 import { POINTS, sealLines } from "./seal";
 
 /** The parts of a signed copy that are printed. Everything on the page comes from the file inside it. */
@@ -25,8 +26,51 @@ const tidy = (n: number) => Math.round(n * 100) / 100;
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
+/** The one thing wrapping needs to know about a font. */
+type Measured = Pick<PDFFont, "widthOfTextAtSize">;
+interface Drawn extends Measured { outline: (text: string, x: number, y: number, size: number) => PDFOperator[] }
+
+const DEVANAGARI = /\p{Script=Devanagari}/u;
+
+/**
+ * Hindi, Marathi and Nepali letters join and change places, which pdf-lib can't do, so they are drawn as shapes.
+ * shortcut: shapes can't be selected or searched in the PDF. The signed copy attached to it has the text.
+ */
+async function drawn(bytes: ArrayBuffer | Uint8Array): Promise<{ font: Drawn; letters: Set<number> }> {
+  const { create } = await import("fontkit"); // its joining matches HarfBuzz; @pdf-lib/fontkit's does not
+  const face = create(new Uint8Array(bytes) as Buffer) as Font;
+  return {
+    letters: new Set(face.characterSet),
+    font: {
+      widthOfTextAtSize: (text, size) => (face.layout(text).advanceWidth * size) / face.unitsPerEm,
+      outline(text, x, y, size) {
+        const k = size / face.unitsPerEm;
+        const out: PDFOperator[] = [];
+        const { glyphs, positions } = face.layout(text);
+        let pen = 0;
+        glyphs.forEach((glyph, i) => {
+          const { xOffset, yOffset, xAdvance } = positions[i];
+          const at = (px: number, py: number): [number, number] => [x + (pen + xOffset + px) * k, y + (yOffset + py) * k];
+          let [cx, cy] = [0, 0];
+          for (const { command, args: a } of glyph.path.commands) {
+            if (command === "moveTo") out.push(moveTo(...at(a[0], a[1])));
+            else if (command === "lineTo") out.push(lineTo(...at(a[0], a[1])));
+            else if (command === "bezierCurveTo") out.push(appendBezierCurve(...at(a[0], a[1]), ...at(a[2], a[3]), ...at(a[4], a[5])));
+            // PDF has only cubic curves.
+            else if (command === "quadraticCurveTo") out.push(appendBezierCurve(...at(cx + ((a[0] - cx) * 2) / 3, cy + ((a[1] - cy) * 2) / 3), ...at(a[2] + ((a[0] - a[2]) * 2) / 3, a[3] + ((a[1] - a[3]) * 2) / 3), ...at(a[2], a[3])));
+            else out.push(closePath());
+            if (a.length) [cx, cy] = a.slice(-2);
+          }
+          pen += xAdvance;
+        });
+        return out;
+      },
+    },
+  };
+}
+
 /** Greedy lines, so a long title breaks between words. */
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+function wrap(text: string, font: Measured, size: number, width: number): string[] {
   const lines = [""];
   for (const word of text.split(" ")) {
     const longer = `${lines[lines.length - 1]} ${word}`.trim();
@@ -40,7 +84,7 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
  * A page to print or send, with the signed copy attached. `fingerprint` draws the same seal as the check page.
  * The print itself proves nothing, and says so: the code opens today's answer, and the attachment carries the signature.
  */
-export async function certificate(copy: SignedCopy, fingerprint: string | null, fonts: Record<"caslon" | "sans" | "wide", ArrayBuffer | Uint8Array>): Promise<Uint8Array> {
+export async function certificate(copy: SignedCopy, fingerprint: string | null, fonts: Record<"caslon" | "sans" | "wide", ArrayBuffer | Uint8Array> & { devanagari?: ArrayBuffer | Uint8Array }): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
   const caslon = await pdf.embedFont(fonts.caslon, { subset: true });
@@ -48,10 +92,13 @@ export async function certificate(copy: SignedCopy, fingerprint: string | null, 
   const wide = await pdf.embedFont(fonts.wide, { subset: true });
   const known = [caslon, sans, wide].map((font) => [font, new Set(font.getCharacterSet())] as const);
 
+  const indic = fonts.devanagari && (await drawn(fonts.devanagari));
+
   /** A letter the font lacks would print as an empty box, so refuse instead of printing a wrong name. */
-  // shortcut: Latin, Greek and Cyrillic only. pdf-lib cannot place joined letters or marks, so other scripts need another library.
-  const dress = (raw: string, choices = known) => {
+  // shortcut: Latin, Greek, Cyrillic and Devanagari only. Another script needs its own font, and a check of its joining against HarfBuzz.
+  const dress = (raw: string, choices = known): { text: string; font: PDFFont | Drawn } => {
     const text = raw.normalize("NFC").replace(/\s+/g, " ").trim();
+    if (indic && DEVANAGARI.test(text) && [...text].every((c) => indic.letters.has(c.codePointAt(0)!))) return { text, font: indic.font };
     // A mark still separate after NFC would print beside its letter, not on it.
     const font = /\p{M}/u.test(text) ? undefined : choices.find(([, letters]) => [...text].every((c) => letters.has(c.codePointAt(0)!)))?.[0];
     if (!font) throw new Error(`The PDF can’t print every letter in “${text}” yet. The signed copy does include them.`);
@@ -118,7 +165,10 @@ export async function certificate(copy: SignedCopy, fingerprint: string | null, 
     for (const mode of ["rim", "words"]) {
       lines.forEach((l, i) => {
         if (mode === "rim") page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.Outline), setStrokingRgbColor(1, 1, 1), setLineWidth(rim), setLineJoin(LineJoinStyle.Round));
-        page.drawText(l, { x: (WIDTH - font.widthOfTextAtSize(l, size)) / 2, y: top - size * (0.8 + i * 1.12), size, font, color: ink });
+        const [x, y] = [(WIDTH - font.widthOfTextAtSize(l, size)) / 2, top - size * (0.8 + i * 1.12)];
+        if (!("outline" in font)) page.drawText(l, { x, y, size, font, color: ink });
+        else if (mode === "rim") page.pushOperators(...font.outline(l, x, y, size), stroke());
+        else page.pushOperators(pushGraphicsState(), setFillingColor(ink), ...font.outline(l, x, y, size), fill(), popGraphicsState());
         if (mode === "rim") page.pushOperators(popGraphicsState());
       });
     }

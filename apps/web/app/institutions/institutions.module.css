@@ -6,7 +6,7 @@
 .search input { flex: 1; min-width: 0; }
 .list ul > li { padding: 0; }
 .row { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 32px; padding: 20px 0; color: var(--soft); overflow-wrap: anywhere; }
-.name { font-family: var(--font-caslon), "Libre Caslon Text", Georgia, serif; font-size: 27px; line-height: 1.15; color: var(--ink); min-width: 0; }
+.name { font-family: var(--font-caslon), var(--font-hindi-serif), "Libre Caslon Text", Georgia, serif; font-size: 27px; line-height: 1.15; color: var(--ink); min-width: 0; }
 .list .row:focus-visible { outline-offset: 0; }
 @media (hover: hover) and (pointer: fine) { .row:hover .name { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 1px; } }
 .list :global(h2) { font-size: 32px; }

@@ -5,7 +5,7 @@ import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, decodePDFRaw
 import { certificate, type SignedCopy } from "./certificate";
 
 const font = (name: string) => readFileSync(new URL(`../public/fonts/${name}.ttf`, import.meta.url));
-const fonts = { caslon: font("caslon"), sans: font("sans"), wide: font("wide") };
+const fonts = { caslon: font("caslon"), sans: font("sans"), wide: font("wide"), devanagari: font("devanagari") };
 const SEAL = "4f1d8a63b27ce90518d4730fa6c2be917a05e3489b6cf21d50847ea3c9f61b2e";
 const copy = (name: string, title = "MSc “Physics”"): SignedCopy => ({
   id: "https://provenance.example/verify/5f6ca9af-30d8-4c1c-8b9e-b78cc2db2c19",
@@ -29,11 +29,26 @@ test("the PDF carries the signed copy unchanged, and links to its check page", a
 });
 
 test("a name is printed whole or not at all", async () => {
-  for (const name of ["Łukasz Đặng", "Σωκράτης", "Иван Петров", "Ana\u0301"]) await certificate(copy(name), null, fonts);
-  for (const name of ["आशा राव", "李小龙", "محمد", "q\u0301"]) await assert.rejects(certificate(copy(name), null, fonts), /can’t print every letter/, name);
+  for (const name of ["Łukasz Đặng", "Σωκράτης", "Иван Петров", "Ana\u0301", "आशा राव", "डॉ. ज़ेबा Khan"]) await certificate(copy(name), null, fonts);
+  for (const name of ["ராஜ்", "आशा 李", "李小龙", "محمد", "q\u0301"]) await assert.rejects(certificate(copy(name), null, fonts), /can’t print every letter/, name);
+});
+
+test("Hindi letters join as HarfBuzz joins them", async () => {
+  const { create } = await import("fontkit");
+  const face = create(fonts.devanagari) as import("fontkit").Font;
+  // From: hb-shape --no-glyph-names devanagari.ttf. Each has a mark or a joined letter that is easy to misplace.
+  for (const [name, expected] of [
+    ["अर्जुन सिंह", "730,0 763,0 818,0 852,0 775,0 3,0 813,0 791,0 846,1 792,0"],
+    ["उर्मिला", "736,0 811,0 781,0 852,66 785,0 810,0"],
+    ["कीर्ति", "756,0 817,0 811,0 771,0 852,-24"],
+  ]) {
+    const { glyphs, positions } = face.layout(name);
+    assert.equal(glyphs.map((g, i) => `${g.id},${Math.round(positions[i].xOffset)}`).join(" "), expected, name);
+  }
 });
 
 test("the longest names and titles the API accepts still fit", async () => {
   await certificate(copy("W".repeat(200), "W".repeat(300)), SEAL, fonts);
   await certificate(copy("Wilhelmina ".repeat(18), "Philosophy and ".repeat(20)), SEAL, fonts);
+  await certificate(copy("श्रीकृष्ण ".repeat(20), "विश्वविद्यालय ".repeat(20)), SEAL, fonts);
 });

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useT } from "./Language";
 import Scan from "./Scan";
 import styles from "./home/home.module.css";
 
@@ -13,6 +14,7 @@ const findId = (text: string) => text.match(ID)?.[0].toLowerCase() ?? text.match
 /** Takes a credential ID, or any link that contains one. */
 export default function CheckForm() {
   const router = useRouter();
+  const t = useT();
   const [value, setValue] = useState("");
   const [wrong, setWrong] = useState(false);
 
@@ -23,32 +25,32 @@ export default function CheckForm() {
       onSubmit={(e) => {
         e.preventDefault();
         const id = findId(value);
-        if (id) router.push(`/verify/${id}`);
+        if (id) router.push(t.to(`/verify/${id}`));
         else setWrong(true);
       }}
     >
       <div className={styles.check}>
         <input
           id="credential-id"
-          aria-label="Credential link or ID"
+          aria-label={t("Credential link or ID")}
           aria-invalid={wrong}
           aria-describedby="credential-help"
-          placeholder="Paste the link or ID"
+          placeholder={t("Paste the link or ID")}
           autoComplete="off"
           spellCheck={false}
           value={value}
           onChange={(e) => { setValue(e.target.value); setWrong(false); }}
         />
-        <button className={styles.button}>Check it</button>
+        <button className={styles.button}>{t("Check it")}</button>
       </div>
       <p id="credential-help" role="status" className={styles.help}>
         {wrong
-          ? "There’s no Provenance ID in that. Look for the long code at the end of the link."
-          : "You don’t need an account."}
+          ? t("There’s no Provenance ID in that. Look for the long code at the end of the link.")
+          : t("You don’t need an account.")}
       </p>
     </form>
     {/* Only the ID is taken from a code, so a code for another site can never send you there. */}
-    <Scan read={(text) => { const id = findId(text); if (id) router.push(`/verify/${id}`); return !!id; }} />
+    <Scan read={(text) => { const id = findId(text); if (id) router.push(t.to(`/verify/${id}`)); return !!id; }} />
     </>
   );
 }

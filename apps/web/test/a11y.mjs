@@ -56,6 +56,7 @@ const VISITS = {
     ["/verify", "h1"], ["/verify", "h1", aFile], ["/verify/example", "dl"], ["/verify/cred-clara-stanford-ms", "dl"], ["/verify/cred-alex-aws-revoked", "dl"],
     ["/verify/no-such-record", "h1"], ["/u/clara_o", "li"], ["/u/no-such-person", "h1"],
     ["/how-it-works", "main li"], ["/institutions", "main li"], ["/institutions?q=no-such-place", "h1"], ["/institutions/westmere-university", "dl"], ["/institutions/nobody", "h1"], ["/no-such-page", "h1"],
+    ["/hi", "h1"], ["/hi/verify", "h1"], ["/hi/verify/example", "dl"], ["/hi/verify/cred-alex-aws-revoked", "dl"], ["/hi/verify/no-such-record", "h1"], ["/hi/how-it-works", "main li"], ["/hi/privacy", "h1"],
   ],
   graduate: [["/dashboard", "main li"], ["/dashboard", "main li", more], ["/dashboard/upload", "form"], ["/dashboard/profile", "form"], ["/dashboard/privacy", "#emails-hint"], ["/dashboard/privacy", "#emails-hint", button("Erase my name")], ["/dashboard/privacy", "#emails-hint", leaving], ["/keys", "form"], ["/keys", "form", newKey], ["/keys", "#alertUrl", alertsOn]],
   institution: [

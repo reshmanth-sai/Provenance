@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useT } from "../Language";
 import Seal from "../Seal";
 import { sha256 } from "../../lib/seal";
 import styles from "./home.module.css";
@@ -24,6 +25,7 @@ async function chain(altered: number | null) {
 }
 
 export default function ChainDemo() {
+  const t = useT();
   const [altered, setAltered] = useState<number | null>(null);
   const [hashes, setHashes] = useState<string[]>([]);
 
@@ -46,7 +48,7 @@ export default function ChainDemo() {
                 <span>
                   <b>{e.name}</b>
                   <span className={styles.degreeSwap}>{mine ? e.now : e.was}</span>
-                  <em>{mine ? "Undo" : "Alter this one"}</em>
+                  <em>{mine ? t("Undo") : t("Alter this one")}</em>
                 </span>
               </button>
             </li>
@@ -55,10 +57,10 @@ export default function ChainDemo() {
       </ol>
       <p className={styles.chainState} role="status">
         {altered === null
-          ? "All six entries match what was recorded."
+          ? t("All six entries match what was recorded.")
           : altered === ENTRIES.length - 1
-            ? "You altered the newest entry. It no longer matches what was recorded."
-            : `You altered entry ${altered + 1}. It and the ${ENTRIES.length - 1 - altered} after it no longer match what was recorded.`}
+            ? t("You altered the newest entry. It no longer matches what was recorded.")
+            : t("You altered entry {n}. It and the {after} after it no longer match what was recorded.", { n: altered + 1, after: ENTRIES.length - 1 - altered })}
       </p>
     </>
   );

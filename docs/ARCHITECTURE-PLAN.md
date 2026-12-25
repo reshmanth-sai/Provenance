@@ -443,7 +443,8 @@ Estimates assume one developer working with AI help, and are rough.
 ### Phase 5: wallets and native (later, if demand exists)
 - [ ] **Wallets:** OpenID4VCI issuance and OpenID4VP / Digital Credentials API presentation.
 - [ ] **Selective disclosure** (SD-JWT VC).
-- [ ] **Expo app and more languages.**
+- [x] **Hindi** for the public pages (home, check, how it works, privacy) at `/hi/…`, and Hindi names on the PDF certificate. Account, institution and employer pages are still in English only. A Hindi speaker should read the wording before it goes live.
+- [ ] **Expo app.**
 
 ---
 
