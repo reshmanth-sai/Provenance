@@ -1,15 +1,19 @@
+import crypto from "crypto";
 import { Router, Request, Response } from "express";
 import multer from "multer";
 import { rateLimit } from "express-rate-limit";
 import { prisma, type CredentialStatus } from "@provenance/db";
 import { sendError, validateBody } from "../lib/http.js";
-import { selfUploadBody } from "../lib/schemas.js";
+import { digilockerFileBody, digilockerListBody, selfUploadBody } from "../lib/schemas.js";
 import { authenticateToken, requireRole } from "../middleware/auth.js";
-import { deleteObject, InvalidFileError, validateAndStoreFile } from "../services/file-storage.js";
+import { checkFile, deleteObject, InvalidFileError, validateAndStoreFile } from "../services/file-storage.js";
+import { digilockerLink, digilockerOn, fetchDocument, listDocuments, receiptSignal } from "../services/digilocker.js";
+import { readDocument } from "../services/read-document.js";
 import { wakeAnalysisQueue } from "../services/analysis-queue.js";
 import { announceRequest } from "../services/reminders.js";
 import { recordSecurityEvent } from "../services/security-logger.js";
 import { log } from "../lib/log.js";
+import { env } from "../env.js";
 
 const router = Router();
 const upload = multer({
@@ -72,7 +76,10 @@ router.post(
         credentialTitle,
         issueDate: parsedIssueDate,
         certificateNumber,
+        digilockerReceipt,
       } = req.body;
+      // Checked before anything is stored.
+      const origin = digilockerReceipt && receiptSignal(candidateId, digilockerReceipt, crypto.createHash("sha256").update(req.file.buffer).digest("hex"), profile.name);
 
       // Stage 1: File Validation (magic bytes check)
       // IF THIS CHECK FAILS, REJECT WITH 400 AND CREATE ZERO DATABASE ROWS.
@@ -118,6 +125,7 @@ router.post(
               storageKey: validatedFile.storageKey,
               originalMimeType: validatedFile.mimeType,
               rawFileHash: validatedFile.rawFileHash,
+              ...(origin && { analyses: { create: origin } }),
             },
           });
           const credential = await tx.credential.create({
@@ -149,6 +157,58 @@ router.post(
     }
   }
 );
+
+// Each one costs money, so the limit is per account.
+const readLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  keyGenerator: (req) => req.user!.id,
+  message: { error: "That’s a lot of documents for one hour. Fill in the form yourself, or try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// GET /documents/read: whether this server can read a document to fill in the form
+router.get("/read", (_req: Request, res: Response) => {
+  res.status(200).json({ available: Boolean(env.GEMINI_API_KEY) });
+});
+
+// POST /documents/read: what the document says, for the person to check. Nothing is stored.
+router.post("/read", readLimiter, upload.single("file"), async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!req.file) {
+      res.status(400).json({ error: "Choose a file first" });
+      return;
+    }
+    const { mime } = await checkFile(req.file.buffer);
+    res.status(200).json(await readDocument(req.file.buffer, mime));
+  } catch (error) {
+    if (error instanceof InvalidFileError) res.status(400).json({ error: error.message });
+    else sendError(res, error, "The document couldn’t be read just now. Fill in the form yourself, or try again.");
+  }
+});
+
+// DigiLocker: open its page, list what institutions issued, then fetch one for the upload form.
+const digilockerLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 40,
+  keyGenerator: (req) => req.user!.id,
+  message: { error: "That’s a lot of DigiLocker requests for one hour. Upload the file yourself, or try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+const digilocker = (step: (req: Request) => object | Promise<object>) => async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json(await step(req));
+  } catch (error) {
+    sendError(res, error, "DigiLocker couldn’t be reached. Try again, or upload the file yourself.");
+  }
+};
+router.get("/digilocker", digilocker(() => ({ available: digilockerOn() })));
+router.post("/digilocker/start", digilockerLimiter, digilocker((req) => ({ link: digilockerLink(req.user!.id) })));
+router.post("/digilocker/list", digilockerLimiter, validateBody(digilockerListBody), digilocker((req) => listDocuments(req.user!.id, req.body.code, req.body.state)));
+router.post("/digilocker/file", digilockerLimiter, validateBody(digilockerFileBody), digilocker((req) => fetchDocument(req.user!.id, req.body.ticket, req.body.uri)));
 
 // GET /documents
 router.get("/", async (req: Request, res: Response): Promise<void> => {

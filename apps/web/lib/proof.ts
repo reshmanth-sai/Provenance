@@ -13,7 +13,7 @@ export interface Checkable {
 export type Outcome = "ok" | "bad" | "unknown";
 export interface Outcomes { details: Outcome; included: Outcome; signed: Outcome }
 
-type Bytes = Uint8Array<ArrayBuffer>;
+export type Bytes = Uint8Array<ArrayBuffer>;
 export const utf8 = (text: string): Bytes => new TextEncoder().encode(text) as Bytes;
 const hex = (bytes: Bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const unhex = (text: string): Bytes => Uint8Array.from(text.match(/../g) ?? [], (b) => parseInt(b, 16));
@@ -52,14 +52,14 @@ export async function climb(fingerprint: string, index: number, size: number, pa
 
 export const line = (statement: string, name: string) => statement.split("\n").find((l) => l.startsWith(`${name} `))?.slice(name.length + 1) ?? "";
 
-export async function verifySignature(signed: Bytes, signature: string, publicKey: string): Promise<Outcome> {
+export async function verifySignature(signed: Bytes, signature: string | Bytes, publicKey: string): Promise<Outcome> {
   let key: CryptoKey;
   try {
     key = await crypto.subtle.importKey("raw", unbase58(publicKey, 34).slice(2), "Ed25519", false, ["verify"]);
   } catch {
     return "unknown"; // an older browser without this kind of signature
   }
-  return (await crypto.subtle.verify("Ed25519", key, unbase58(signature, 64), signed)) ? "ok" : "bad";
+  return (await crypto.subtle.verify("Ed25519", key, typeof signature === "string" ? unbase58(signature, 64) : signature, signed)) ? "ok" : "bad";
 }
 
 /** An institution's public key, from its key file. "none" if it has no such key, "closed" if the institution isn’t approved now, null if the file could not be read. */

@@ -65,7 +65,7 @@ async function sign<T extends { "@context": string[] }>(document: T, { keyId, pr
 const PLACES = 2 ** 20;
 
 /** Places are random, so a file's number does not say how many came before it. */
-async function statusIndexOf(credential: Credential): Promise<number> {
+export async function statusIndexOf(credential: Credential): Promise<number> {
   if (credential.statusIndex !== null) return credential.statusIndex;
   for (let tries = 0; tries < 10; tries++) {
     try {
@@ -79,17 +79,22 @@ async function statusIndexOf(credential: Credential): Promise<number> {
   throw new Error("No free place in the withdrawal list");
 }
 
-/** Every place in one signed file, so nobody learns which degree a checker is asking about (Bitstring Status List 1.0). */
-export async function withdrawnList(issuerId: string) {
-  const key = keyFor(issuerId);
+/** One bit for every place, set by `mark` where the degree was withdrawn. The two standards count bits from opposite ends. */
+export async function withdrawnBits(issuerId: string, mark: (place: number) => number) {
   // The permanent record decides too, so editing the row alone cannot undo a withdrawal.
   const withdrawn = await prisma.credential.findMany({
     where: { issuerId, statusIndex: { not: null }, OR: [{ status: "revoked" }, { credentialEvents: { some: { eventType: "revoked" } } }] },
     select: { statusIndex: true },
   });
   const bits = Buffer.alloc(PLACES / 8);
-  for (const { statusIndex } of withdrawn) bits[statusIndex! >> 3] |= 0x80 >> (statusIndex! & 7); // place 0 is the leftmost bit
+  for (const { statusIndex } of withdrawn) bits[statusIndex! >> 3] |= mark(statusIndex! & 7);
+  return bits;
+}
 
+/** Every place in one signed file, so nobody learns which degree a checker is asking about (Bitstring Status List 1.0). */
+export async function withdrawnList(issuerId: string) {
+  const key = keyFor(issuerId);
+  const bits = await withdrawnBits(issuerId, (place) => 0x80 >> place); // place 0 is the leftmost bit
   const id = listAddress(issuerId);
   const now = new Date();
   return sign({
@@ -108,22 +113,27 @@ export async function withdrawnList(issuerId: string) {
   }, key, now);
 }
 
-type WithIssuer = Credential & { issuer: Pick<Issuer, "id" | "name" | "status"> | null };
+export type WithIssuer = Credential & { issuer: Pick<Issuer, "id" | "name" | "status"> | null };
 
 /** Whether to offer a signed copy. One without a name would say nothing about whose degree it is. */
 export const canSign = (c: WithIssuer) =>
   Boolean(env.SIGNING_KEY && c.status === "verified" && c.holderName && c.issuer?.status === "approved");
 
-/** The degree as an Open Badges 3.0 / Verifiable Credentials 2.0 file, signed with eddsa-rdfc-2022. */
-export async function signedCopy(credential: WithIssuer & { issuer: Issuer | null }) {
+/** The institution and the record entries behind a degree, or a refusal if anything about it doesn't hold. */
+export async function readyToSign(credential: WithIssuer & { issuer: Issuer | null }) {
   const { issuer } = credential;
-  if (!issuer || !canSign(credential)) throw new HttpError(409, "Only a confirmed degree with a recorded name has a signed copy");
+  if (!issuer || !canSign(credential)) throw new HttpError(409, "Only a confirmed degree with a recorded name can be signed");
 
   const events = await prisma.credentialEvent.findMany({ where: { credentialId: credential.id, issuerId: issuer.id }, orderBy: { seq: "asc" } });
   if (!matchesRecord(credential, events) || !(await verifyChain(issuer.id)).chainValid) {
     throw new HttpError(409, "This no longer matches the institution's record, so it can't be signed. Contact them directly.");
   }
+  return { issuer, events };
+}
 
+/** The degree as an Open Badges 3.0 / Verifiable Credentials 2.0 file, signed with eddsa-rdfc-2022. */
+export async function signedCopy(credential: WithIssuer & { issuer: Issuer | null }) {
+  const { issuer, events } = await readyToSign(credential);
   const key = keyFor(issuer.id);
   const statusIndex = String(await statusIndexOf(credential));
   const page = getVerifyUrl(credential.id, env.FRONTEND_URL);

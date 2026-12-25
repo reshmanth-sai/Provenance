@@ -7,8 +7,13 @@ export interface IssuerConnector {
   host: string;
   pathTemplates: string[];
   codePattern: RegExp;
-  parseResponse(html: string, code: string): { parsedName: string | null; notFound: boolean };
+  /** Finds the code in a link the graduate typed. Only for sites that are chosen by link instead of by name. */
+  codeIn?(link: URL): string | undefined;
+  parseResponse(html: string, code: string): { parsedName: string | null; notFound: boolean } & About;
 }
+
+/** What a badge is for, so a reviewer can tell whether it is the one on the document. */
+export interface About { title?: string | null; by?: string | null; expires?: string | null }
 
 export type ConnectorLookupOutcome =
   | "name_match"

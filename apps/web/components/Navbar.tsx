@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "../context/AuthContext";
 import { homeFor, isAppPage } from "../lib/home";
 import SHELL from "../lib/hi/shell";
@@ -13,9 +13,12 @@ const LINK = "inline-flex min-h-11 items-center px-2 min-[360px]:px-3 text-soft 
 export default function Navbar() {
   const { user } = useAuth();
   const pathname = usePathname();
+  const router = useRouter();
   const inApp = isAppPage(pathname);
   const hi = isHindi(pathname);
   const t = hi ? hindi(SHELL) : english;
+  // Keeps what follows the #, because a link that shows some facts carries them there.
+  const other = hi ? inEnglish(pathname) : inHindi(pathname);
 
   return (
     <header lang={hi ? "hi" : undefined} className="sticky top-0 z-50 bg-paper border-b border-rule">
@@ -25,7 +28,7 @@ export default function Navbar() {
         <nav aria-label={t("Site")} className="flex items-center sm:gap-3 text-[15px] font-medium">
           {/* The phone's own font: ours would cost every English visitor a download for one letter. */}
           {(hi || hasHindi(pathname)) && (
-            <Link href={hi ? inEnglish(pathname) : inHindi(pathname)} prefetch={false} lang={hi ? "en" : "hi"} hrefLang={hi ? "en" : "hi"} className={`${LINK} font-[system-ui]`}>
+            <Link href={other} onClick={(e: React.MouseEvent) => { if (window.location.hash) { e.preventDefault(); router.push(other + window.location.hash); } }} prefetch={false} lang={hi ? "en" : "hi"} hrefLang={hi ? "en" : "hi"} className={`${LINK} font-[system-ui]`}>
               {hi ? "English" : "हिन्दी"}
             </Link>
           )}

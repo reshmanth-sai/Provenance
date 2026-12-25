@@ -96,7 +96,13 @@ export const pushBody = z.object({
   }, "The device key is not valid"),
 });
 
-export const selfUploadBody = z.object({ claimedIssuerName: text("claimedIssuerName", 200), ...credentialFields });
+export const selfUploadBody = z.object({
+  claimedIssuerName: text("claimedIssuerName", 200),
+  ...credentialFields,
+  digilockerReceipt: z.string().max(4000, "is not a receipt").optional().describe("From POST /documents/digilocker/file, if this is that file"),
+});
+export const digilockerListBody = z.object({ code: text("The code", 2000), state: text("The state", 2000) });
+export const digilockerFileBody = z.object({ ticket: text("The ticket", 8000), uri: text("The document", 300) });
 const holderName = text("The graduate's name", 200);
 export const issueCredentialBody = z.object({ candidateEmail: email, holderName, ...credentialFields });
 

@@ -609,6 +609,265 @@ test("a signed copy checks out in an independent tool without this server, and o
   assert.equal((await call("GET", "/institutions/nothing/did.json")).status, 404);
 });
 
+test("a graduate can leave facts out, and what is left still checks out here and in an independent tool", async () => {
+  const { SdJwtVcInstance } = await import("@sd-jwt/sd-jwt-vc");
+  const { checkFacts, factsIn, keepOnly } = await import("../../web/lib/facts.js");
+  const uni = await institution("facts");
+  const grad = await candidate("facts");
+  const id = (await issue(uni.token, grad.email, "MSc “Physics” é", "आशा Rao")).json.credential.id;
+  const { issueDate } = await db.prisma.credential.update({ where: { id }, data: { statusIndex: 1_048_570 } }); // not on a byte's edge, so the order of the bits matters
+  const get = async (token?: string) => call("GET", `/candidate/credentials/${id}/facts`, undefined, { token });
+  const text = async (file: string) => (await fetch(`${base}/institutions/${uni.id}/${file}`)).text();
+  const home = `http://web.test/institutions/${uni.id}`;
+
+  assert.deepEqual([(await get()).status, (await get((await candidate("factsother")).token)).status], [401, 404], "only the owner, because it carries their name");
+  const full = (await get(grad.token)).json.copy as string;
+  assert.deepEqual([...factsIn(full).keys()], ["name", "title", "kind", "year", "date"]);
+  const link = keepOnly(full, new Set(["title"]));
+  const readable = link.split(/[.~]/).map((part) => Buffer.from(part, "base64url").toString()).join();
+  assert.ok(!readable.includes("Rao") && !readable.includes(id) && readable.includes("Physics"), "nothing in the link gives away what was left out");
+
+  // An independent library, with nothing but the public files.
+  const { issuer, jwks } = JSON.parse(await text("issuer.json"));
+  assert.equal(issuer, home);
+  const verifier = (data: string, signature: string) =>
+    crypto.verify(null, Buffer.from(data), crypto.createPublicKey({ key: jwks.keys[0], format: "jwk" }), Buffer.from(signature, "base64url"));
+  const tool = new SdJwtVcInstance({
+    hasher: (data) => new Uint8Array(sha256(typeof data === "string" ? data : Buffer.from(data))), verifier, statusVerifier: verifier,
+    statusListFetcher: async (uri: string) => { assert.equal(uri, `${home}/withdrawn.jwt`); return text("withdrawn.jwt"); },
+  });
+  const { payload, header } = await tool.verify(link);
+  assert.deepEqual([payload.iss, payload.title, payload.name, header!.kid], [home, "MSc “Physics” é", undefined, jwks.keys[0].kid]);
+
+  /** What the checking page does. */
+  const check = async (copy: string, { site = "http://web.test", now, down = false }: { site?: string; now?: number; down?: boolean } = {}) => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+      assert.ok([`/institutions/${uni.id}/did.json`, `/institutions/${uni.id}/withdrawn.jwt`].includes(url), "a check never says which degree it is about");
+      return down && url.endsWith("jwt") ? new Response("", { status: 503 }) : realFetch(base + url);
+    }) as typeof fetch;
+    try {
+      return await checkFacts(copy, site, now);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  };
+  const good = await check(link);
+  assert.deepEqual([good.outcome, good.facts, good.hidden, good.institution], ["ok", { title: "MSc “Physics” é" }, 4, `facts ${run}`]);
+  assert.deepEqual((await check(full)).facts, { name: "आशा Rao", title: "MSc “Physics” é", kind: "degree", year: String(issueDate!.getUTCFullYear()), date: issueDate!.toISOString().slice(0, 10) });
+  assert.equal((await check(link.slice(0, -1))).outcome, "ok", "an app that drops the last ~ breaks nothing");
+
+  const outcome = async (copy: string, options = {}) => (await check(copy, options)).outcome;
+  const [token, fact] = link.split("~");
+  const [head, body, signature] = token.split(".");
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const claims = JSON.parse(Buffer.from(body, "base64url").toString());
+  const swapped = JSON.parse(Buffer.from(fact, "base64url").toString());
+  const forged = {
+    "another title": `${token}~${encode([swapped[0], "title", "PhD"])}~`,
+    "an extra fact": `${link}${encode(["c2FsdA", "name", "Someone Else"])}~`,
+    "the same fact twice": `${link}${fact}~`,
+    "another institution's name": `${[head, encode({ ...claims, institution: "Oxford" }), signature].join(".")}~${fact}~`,
+    "a longer life": `${[head, encode({ ...claims, exp: claims.exp + 1 }), signature].join(".")}~${fact}~`,
+    "cut short": link.slice(0, 400),
+    "nothing": "",
+  };
+  for (const [what, copy] of Object.entries(forged)) assert.equal(await outcome(copy), "bad", what);
+  assert.equal(await outcome(`${[encode({ alg: "none", typ: "dc+sd-jwt", kid: jwks.keys[0].kid }), body, ""].join(".")}~`), "foreign");
+  assert.equal(await outcome(`${await text("withdrawn.jwt")}~`), "foreign", "the institution signs other things too, and they are not degrees");
+  assert.equal(await outcome(link, { site: "http://another.test" }), "foreign");
+  assert.equal(await outcome(link, { down: true }), "status");
+  assert.equal(await outcome(link, { now: claims.exp + 1 }), "expired");
+  assert.equal(await outcome(link, { now: Date.now() / 1000 + 2 * 24 * 60 * 60 }), "status", "yesterday's list is not today's answer");
+
+  assert.equal((await call("POST", `/issuer/credentials/${id}/revoke`, {}, { token: uni.token })).status, 200);
+  assert.equal(await outcome(link), "withdrawn");
+  await assert.rejects(tool.verify(link), /status/i, "the independent tool sees the withdrawal too");
+  assert.equal((await get(grad.token)).status, 409, "nor is a new one signed");
+  await db.prisma.issuer.update({ where: { id: uni.id }, data: { status: "rejected" } });
+  assert.equal(await outcome(link), "foreign");
+});
+
+test("a badge link is looked up at its own site, and one person's match is never reused for another", async () => {
+  const { runIssuerLookup } = await import("../src/services/issuer-connectors/index.js");
+  const badge = { state: "accepted", public: true, issued_to: "Asha Rao", issuer: { summary: "issued by Example Institute" }, badge_template: { name: "Cloud Basics" } };
+  const grad = await candidate("badge");
+  const owner = await db.prisma.user.findUniqueOrThrow({ where: { email: grad.email } });
+  const { id: documentId } = await db.prisma.document.create({ data: { candidateId: owner.id, storageKey: `badge-${run}`, originalMimeType: "application/pdf", rawFileHash: "0" } });
+  const asked: string[] = [];
+  let answer = () => Response.json({ data: badge });
+  const realFetch = globalThis.fetch;
+  const look = async (candidateName: string, certificateNumber: string) => {
+    globalThis.fetch = (async (url: string) => { asked.push(url); return answer(); }) as typeof fetch;
+    process.env.ISSUER_LOOKUP_ENABLED = "true";
+    try {
+      return await runIssuerLookup({ claimedIssuerName: "Coursera", candidateName, certificateNumber, documentId });
+    } finally {
+      globalThis.fetch = realFetch;
+      process.env.ISSUER_LOOKUP_ENABLED = "false";
+    }
+  };
+  const link = `https://www.credly.com/badges/${crypto.randomUUID()}`;
+  const match = await look("Asha Rao", link);
+  assert.equal(match!.signalType, "badge_name_match");
+  assert.match((match!.signalValue as { fact: string }).fact, /“Cloud Basics”, issued by Example Institute/);
+  assert.equal((await look("Someone Else", link))!.signalType, "badge_name_mismatch");
+  assert.deepEqual(asked, Array(2).fill(link.replace("/badges/", "/api/v1/public_badges/")));
+
+  answer = () => new Response("<html>changed</html>");
+  assert.equal((await look("Asha Rao", link))!.signalType, "issuer_lookup_unavailable", "a page we can't read counts against nobody");
+  let sent = 0;
+  answer = () => new Response(new ReadableStream({ pull(c) { sent += 65536; c.enqueue(new Uint8Array(65536)); } }));
+  assert.equal((await look("Asha Rao", link))!.signalType, "issuer_lookup_unavailable");
+  assert.ok(sent < 1_000_000, "an endless page is cut off");
+  answer = () => Response.redirect("http://169.254.169.254/latest");
+  assert.equal((await look("Asha Rao", link))!.signalType, "issuer_lookup_unavailable");
+  assert.ok(asked.every((url) => url.startsWith("https://www.credly.com/")), "a redirect elsewhere is not followed");
+  answer = () => new Response("", { status: 404 });
+  assert.equal((await look("Asha Rao", link))!.signalType, "badge_not_found");
+});
+
+test("a document can be read to fill in the form, and a wrong answer only leaves a gap", async () => {
+  const { env } = await import("../src/env.js");
+  const grad = await candidate("reader");
+  const realFetch = globalThis.fetch;
+  const read = (body: Buffer = PNG, token: string | undefined = grad.token) => {
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array(body)]), "degree.png");
+    return realFetch(`${base}/documents/read`, { method: "POST", body: form, headers: { Authorization: `Bearer ${token}`, "x-forwarded-for": "10.9.9.9" } });
+  };
+  const offered = async () => (await call("GET", "/documents/read", undefined, { token: grad.token })).json.available;
+  assert.deepEqual([await offered(), (await read()).status], [false, 503], "off without a key");
+
+  env.GEMINI_API_KEY = "test-key";
+  let sent: any;
+  let says: unknown = { institution: " Acme University ", title: "BSc", kind: "medal", date: "June 2020", number: "x".repeat(500), verified: true };
+  let status = 200;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (url.startsWith(base)) return realFetch(url, init);
+    assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/interactions");
+    sent = JSON.parse(init.body as string);
+    return Response.json({ steps: [{ type: "thought" }, { type: "model_output", content: [{ type: "text", text: typeof says === "string" ? says : JSON.stringify(says) }] }] }, { status });
+  }) as typeof fetch;
+  try {
+    assert.equal(await offered(), true);
+    const res = await read();
+    assert.deepEqual(await res.json(), { institution: "Acme University", title: "BSc", kind: null, date: null, number: null }, "only what fits the form comes back");
+    assert.deepEqual([sent.store, sent.input[0].type, sent.input[0].mime_type], [false, "image", "image/png"]);
+    sent = null;
+    assert.equal((await read(Buffer.from("not a picture"))).status, 400);
+    assert.equal(sent, null, "a file we don't take is never sent on");
+    says = "I could not read it";
+    assert.equal((await read()).status, 502);
+    status = 429;
+    assert.equal((await read()).status, 502);
+    assert.equal((await db.prisma.document.count({ where: { candidate: { email: grad.email } } })), 0, "nothing is stored");
+  } finally {
+    globalThis.fetch = realFetch;
+    env.GEMINI_API_KEY = undefined;
+  }
+});
+
+test("a document fetched from DigiLocker carries proof of where it came from", async () => {
+  const { env } = await import("../src/env.js");
+  const [grad, other] = [await candidate("locker"), await candidate("lockerother")];
+  await call("PUT", "/candidate/profile", { name: "Asha Rao", publicUsername: grad.username }, { token: grad.token });
+  const post = (step: string, body: object = {}, who = grad) => call("POST", `/documents/digilocker/${step}`, body, { token: who.token });
+  assert.equal((await post("start")).status, 503, "off without a partner account");
+
+  Object.assign(env, { DIGILOCKER_CLIENT_ID: "client", DIGILOCKER_CLIENT_SECRET: "client-secret" });
+  const realFetch = globalThis.fetch;
+  const uri = "in.example-DGCER-1";
+  let challenge = "", holder = "ASHA RAO", damaged = false, revoked = 0;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (url.startsWith(base)) return realFetch(url, init);
+    const { origin, pathname, searchParams } = new URL(url);
+    assert.equal(origin, "https://api.digitallocker.gov.in");
+    const step = pathname.replace("/public/oauth2/", "");
+    if (step === "1/token") {
+      const sent = init.body as URLSearchParams;
+      assert.equal(crypto.createHash("sha256").update(sent.get("code_verifier")!).digest("base64url"), challenge);
+      return Response.json({ access_token: "locker-token", expires_in: 3600, name: holder });
+    }
+    if (step === "1/revoke") return revoked++, new Response("");
+    assert.equal((init.headers as any).Authorization, "Bearer locker-token");
+    if (step === "2/files/issued") return Response.json({ items: [
+      { name: "BSc Physics", type: "file", mime: ["application/xml", "application/pdf"], uri, doctype: "DGCER", issuer: "Acme University" },
+      { name: "Aadhaar", type: "file", mime: "application/pdf", uri: "in.gov.uidai-ADHAR-1", doctype: "ADHAR", issuer: "UIDAI" },
+      { name: "Only data", type: "file", mime: "application/xml", uri: "in.example-X-2", doctype: "DGCER", issuer: "Acme University" },
+    ] });
+    assert.deepEqual([step, searchParams.get("uri")], ["1/file/uri", uri]);
+    return new Response(new Uint8Array(PNG), { headers: { hmac: crypto.createHmac("sha256", "client-secret").update(damaged ? "x" : PNG).digest("base64") } });
+  }) as typeof fetch;
+  const upload = async (receipt: string, file = PNG, who = grad) => {
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array(file)]), "degree.png");
+    for (const [k, v] of Object.entries({ claimedIssuerName: "Acme University", credentialType: "degree", credentialTitle: "BSc Physics", digilockerReceipt: receipt })) form.append(k, v);
+    const res = await realFetch(`${base}/documents/self-upload`, { method: "POST", body: form, headers: { Authorization: `Bearer ${who.token}`, "x-forwarded-for": "10.9.9.8" } });
+    return { status: res.status, json: await res.json() };
+  };
+  const connect = async () => {
+    const link = new URL((await post("start")).json.link);
+    challenge = link.searchParams.get("code_challenge")!;
+    return { code: "one-time", state: link.searchParams.get("state")! };
+  };
+  try {
+    const back = await connect();
+    assert.equal((await post("list", back, other)).status, 400, "someone else can't finish it");
+    const { documents, ticket } = (await post("list", back)).json;
+    assert.deepEqual(documents, [{ name: "BSc Physics", uri, issuer: "Acme University" }], "no identity papers, and only files we can take");
+    assert.ok(!Buffer.from(ticket, "base64url").includes("locker-token"));
+    assert.equal((await post("file", { ticket, uri: "in.gov.uidai-ADHAR-1" })).status, 404);
+    assert.equal((await post("file", { ticket: back.state, uri })).status, 400, "one step's token doesn't open another");
+    damaged = true;
+    assert.equal((await post("file", { ticket, uri })).status, 502);
+    damaged = false;
+    const got = (await post("file", { ticket, uri })).json;
+    assert.deepEqual([got.file, got.mime, got.title, got.issuer, revoked], [PNG.toString("base64"), "image/png", "BSc Physics", "Acme University", 1]);
+
+    assert.equal((await upload(got.receipt, PNG, other)).status, 400);
+    assert.equal((await upload(got.receipt, Buffer.concat([PNG, Buffer.from([0])]))).status, 400, "not for another file");
+    const signalOf = async (saved: any) => (await db.prisma.documentAnalysis.findFirstOrThrow({ where: { documentId: saved.json.document.id, signalType: { startsWith: "digilocker" } } })).signalType;
+    const saved = await upload(got.receipt);
+    assert.deepEqual([saved.status, saved.json.credential.status, await signalOf(saved)], [201, "unverified", "digilocker_file"]);
+
+    holder = "Someone Else";
+    const again = (await post("list", await connect())).json;
+    assert.equal(await signalOf(await upload((await post("file", { ticket: again.ticket, uri })).json.receipt)), "digilocker_name_mismatch");
+  } finally {
+    globalThis.fetch = realFetch;
+    Object.assign(env, { DIGILOCKER_CLIENT_ID: undefined, DIGILOCKER_CLIENT_SECRET: undefined });
+  }
+});
+
+test("a confirmed degree makes a Google Wallet link, signed with the service account", async () => {
+  const { env } = await import("../src/env.js");
+  const { default: jwt } = await import("jsonwebtoken");
+  const uni = await institution("wallet");
+  const grad = await candidate("wallet");
+  const id = (await issue(uni.token, grad.email, "भौतिकी में स्नातकोत्तर उपाधि (Master of Science in Physics)", "आशा देवी राव")).json.credential.id;
+  const get = (token = grad.token) => call("GET", `/candidate/credentials/${id}/wallet`, undefined, { token });
+  const offered = async () => (await call("GET", "/candidate/credentials", undefined, { token: grad.token })).json.credentials[0].canWallet;
+  assert.deepEqual([await offered(), (await get()).status], [false, 503], "off without a key");
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
+  Object.assign(env, { GOOGLE_WALLET_ISSUER_ID: "3388000000012345678", GOOGLE_WALLET_KEY: { client_email: "wallet@test-project.iam.gserviceaccount.com", private_key: privateKey } });
+  try {
+    assert.equal(await offered(), true);
+    const { link } = (await get()).json;
+    const token = link.replace("https://pay.google.com/gp/v/save/", "");
+    assert.ok(token.length < 1800, `${token.length} characters`);
+    const claims = jwt.verify(token, publicKey, { algorithms: ["RS256"], audience: "google", issuer: "wallet@test-project.iam.gserviceaccount.com" }) as any;
+    const [pass] = claims.payload.genericObjects;
+    assert.deepEqual([claims.typ, pass.id, pass.barcode.value], ["savetowallet", `3388000000012345678.${id}`, `http://web.test/verify/${id}`]);
+    assert.equal(pass.textModulesData[0].body, "आशा देवी राव");
+    assert.equal((await get((await candidate("walletother")).token)).status, 404);
+    assert.equal((await call("POST", `/issuer/credentials/${id}/revoke`, {}, { token: uni.token })).status, 200);
+    assert.deepEqual([await offered(), (await get()).status], [false, 409], "not for a withdrawn one");
+  } finally {
+    Object.assign(env, { GOOGLE_WALLET_ISSUER_ID: undefined, GOOGLE_WALLET_KEY: undefined });
+  }
+});
+
 test("a record is held to its public checkpoints, even if every hash is rebuilt", async () => {
   const { makeCheckpoints } = await import("../src/services/checkpoints.js");
   const { computeEntryHash } = await import("../src/services/hash-chain.js");

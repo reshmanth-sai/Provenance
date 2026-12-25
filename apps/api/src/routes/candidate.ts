@@ -1,11 +1,13 @@
 import { Router, Request, Response } from "express";
-import { prisma } from "@provenance/db";
+import { prisma, type Credential, type Issuer } from "@provenance/db";
 import { sendError, validateBody } from "../lib/http.js";
 import { env } from "../env.js";
 import { profileBody, pushBody } from "../lib/schemas.js";
 import { authenticateToken, requireRole } from "../middleware/auth.js";
 import { log } from "../lib/log.js";
+import { hideableCopy } from "../services/facts.js";
 import { canSign, signedCopy } from "../services/signing.js";
+import { canWallet, walletLink } from "../services/wallet.js";
 
 const router = Router();
 
@@ -57,6 +59,7 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
         analysisStatus: c.document?.analysisStatus ?? null,
         fingerprint: c.credentialEvents[0]?.hashVersion > 1 ? c.credentialEvents[0].contentHash : null,
         canSign: canSign(c),
+        canWallet: canWallet(c),
         rejectionReason: c.status === "rejected" ? (c.verificationRequests[0]?.rejectionReason ?? null) : null,
       })),
     });
@@ -65,19 +68,27 @@ router.get("/credentials", async (req: Request, res: Response): Promise<void> =>
   }
 });
 
-// GET /candidate/credentials/:id/signed: a copy other tools can check. Only the owner, because it carries their name.
-router.get("/credentials/:id/signed", async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+type Owned = Credential & { issuer: Issuer | null };
+/** Something made from one of the person's own degrees. Only for the owner, because each one carries their name. */
+const fromOwn = (make: (credential: Owned) => Promise<object>, failure: string) => async (req: Request<{ id: string }>, res: Response): Promise<void> => {
   try {
     const credential = await prisma.credential.findFirst({ where: { id: req.params.id, candidateId: req.user!.id }, include: { issuer: true } });
     if (!credential) {
       res.status(404).json({ error: "Credential not found" });
       return;
     }
-    res.status(200).json(await signedCopy(credential));
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json(await make(credential));
   } catch (error) {
-    sendError(res, error, "Failed to sign this copy");
+    sendError(res, error, failure);
   }
-});
+};
+// A copy other tools can check
+router.get("/credentials/:id/signed", fromOwn(signedCopy, "Failed to sign this copy"));
+// The same, in a form the owner's browser can take facts out of before sharing
+router.get("/credentials/:id/facts", fromOwn(async (c) => ({ copy: await hideableCopy(c) }), "Failed to prepare this degree for sharing"));
+// A link that saves a pass to Google Wallet
+router.get("/credentials/:id/wallet", fromOwn(async (c) => ({ link: await walletLink(c) }), "Failed to make the pass"));
 
 // PUT /candidate/profile (upsert)
 router.put("/profile", validateBody(profileBody), async (req: Request, res: Response): Promise<void> => {

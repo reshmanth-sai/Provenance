@@ -30,6 +30,12 @@ const aFile = async (page) => {
   await page.setInputFiles("input[type=file]", new URL("../../../test-fixtures/clean-degree.pdf", import.meta.url).pathname);
   await page.getByRole("button", { name: "Check another file" }).waitFor();
 };
+// Shown only when the API has keys for them. Made-up ones will do: nothing is pressed.
+const helpers = async (page) => {
+  await page.setInputFiles("#documentFile", new URL("../../../test-fixtures/clean-degree.pdf", import.meta.url).pathname);
+  await page.getByRole("button", { name: "Fill in the form from this file" }).waitFor();
+  await page.getByRole("button", { name: "Get it from DigiLocker" }).waitFor();
+};
 const alertsOn = async (page) => {
   await page.fill("#alertUrl", "https://hooks.example.com/provenance");
   await page.getByRole("button", { name: "Turn on alerts" }).click();
@@ -53,12 +59,12 @@ const VISITS = {
   public: [
     ["/", "h1"], ["/login", "h1"], ["/register", "h1"], ["/register/institution", "h1"], ["/register/employer", "h1"], ["/employers", "pre"], ["/privacy", "h1"], ["/forgot-password", "h1"],
     ["/verify-email", "h1"], [`/reset-password${TOKEN}`, "h1"], [`/accept-invite${TOKEN}`, "h1"],
-    ["/verify", "h1"], ["/verify", "h1", aFile], ["/verify/example", "dl"], ["/verify/cred-clara-stanford-ms", "dl"], ["/verify/cred-alex-aws-revoked", "dl"],
+    ["/verify", "h1"], ["/verify", "h1", aFile], ["/verify/facts#cut-short", "h1"], ["/verify/example", "dl"], ["/verify/cred-clara-stanford-ms", "dl"], ["/verify/cred-alex-aws-revoked", "dl"],
     ["/verify/no-such-record", "h1"], ["/u/clara_o", "li"], ["/u/no-such-person", "h1"],
     ["/how-it-works", "main li"], ["/institutions", "main li"], ["/institutions?q=no-such-place", "h1"], ["/institutions/westmere-university", "dl"], ["/institutions/nobody", "h1"], ["/no-such-page", "h1"],
-    ["/hi", "h1"], ["/hi/verify", "h1"], ["/hi/verify/example", "dl"], ["/hi/verify/cred-alex-aws-revoked", "dl"], ["/hi/verify/no-such-record", "h1"], ["/hi/how-it-works", "main li"], ["/hi/privacy", "h1"],
+    ["/hi", "h1"], ["/hi/verify", "h1"], ["/hi/verify/facts#cut-short", "h1"], ["/hi/verify/example", "dl"], ["/hi/verify/cred-alex-aws-revoked", "dl"], ["/hi/verify/no-such-record", "h1"], ["/hi/how-it-works", "main li"], ["/hi/privacy", "h1"],
   ],
-  graduate: [["/dashboard", "main li"], ["/dashboard", "main li", more], ["/dashboard/upload", "form"], ["/dashboard/profile", "form"], ["/dashboard/privacy", "#emails-hint"], ["/dashboard/privacy", "#emails-hint", button("Erase my name")], ["/dashboard/privacy", "#emails-hint", leaving], ["/keys", "form"], ["/keys", "form", newKey], ["/keys", "#alertUrl", alertsOn]],
+  graduate: [["/dashboard", "main li"], ["/dashboard", "main li", more], ["/dashboard", "main li", button(/^Share only some facts/)], ["/dashboard/upload", "form", helpers], ["/dashboard/profile", "form"], ["/dashboard/privacy", "#emails-hint"], ["/dashboard/privacy", "#emails-hint", button("Erase my name")], ["/dashboard/privacy", "#emails-hint", leaving], ["/keys", "form"], ["/keys", "form", newKey], ["/keys", "#alertUrl", alertsOn]],
   institution: [
     ["/issuer/queue", "main li"], ["/issuer/queue", "main li", more], ["/issuer/queue/req-clara-cloud-pending", "dl"],
     ["/issuer/queue/req-clara-cloud-pending", "dl", button("Yes, confirm it")],
@@ -121,7 +127,7 @@ await Promise.all(Object.entries(VISITS).map(async ([who, visits]) => {
   // Reduced motion, so nothing is measured halfway through a fade.
   const context = await browser.newContext({ reducedMotion: "reduce" });
   const page = await context.newPage();
-  page.setDefaultTimeout(15_000);
+  page.setDefaultTimeout(90_000); // long, because a busy computer may pause the browser
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", {

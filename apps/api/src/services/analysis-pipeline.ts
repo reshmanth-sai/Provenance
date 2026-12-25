@@ -17,7 +17,7 @@ import { extractTextFromPdf } from "./pdf-text-extractor.js";
 import { extractImageMetadata } from "./image-metadata.js";
 import { analyzePdfStructure } from "./pdf-structure.js";
 import { rasterizePdfFirstPage } from "./pdf-rasterizer.js";
-import { runIssuerLookup } from "./issuer-connectors/index.js";
+import { badgeIn, runIssuerLookup } from "./issuer-connectors/index.js";
 
 const KNOWN_EDITING_TOOLS = [
   "photoshop",
@@ -553,7 +553,8 @@ export async function runDocumentAnalysisPipeline(params: PipelineParams): Promi
     }
 
     // 3. Certificate Number Cross-Check (OCR character folding + 0.75 Levenshtein sliding window)
-    if (certificateNumber && certificateNumber.trim()) {
+    // A badge link is looked up in stage 7 instead: nobody expects to find it printed on the document.
+    if (certificateNumber && certificateNumber.trim() && !badgeIn(certificateNumber)) {
       const normCert = certificateNumber.toUpperCase().replace(/[^A-Z0-9]/g, "");
       const normText = extractedText.toUpperCase().replace(/[^A-Z0-9]/g, "");
       const foldedCert = foldOcrCharacters(certificateNumber);

@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { createPrivateKey } from "node:crypto";
 import { z } from "zod";
 
 const secret = z.string("is not set").min(32, "must be at least 32 characters (openssl rand -base64 48)");
@@ -30,6 +31,24 @@ const schema = z
     // Notifications on graduates' devices. Unset turns them off; emails still go out. Make a pair with: npx web-push generate-vapid-keys
     VAPID_PUBLIC_KEY: z.string().regex(/^[\w-]{87}$/, "is not a VAPID public key").optional(),
     VAPID_PRIVATE_KEY: z.string().regex(/^[\w-]{43}$/, "is not a VAPID private key").optional(),
+    // Offers to fill in the upload form by sending the document to Google's Gemini. Unset turns it off.
+    GEMINI_API_KEY: z.string().optional(),
+    GEMINI_MODEL: z.string().default("gemini-helium"),
+    // Lets graduates fetch a document from DigiLocker (India). Needs a partner account; unset turns it off.
+    DIGILOCKER_CLIENT_ID: z.string().optional(),
+    DIGILOCKER_CLIENT_SECRET: z.string().optional(),
+    // "Add to Google Wallet" on confirmed degrees: the issuer ID, and everything inside the service account's JSON key file.
+    GOOGLE_WALLET_ISSUER_ID: z.string().regex(/^\d+$/, "must be the number shown in the Google Wallet console").optional(),
+    GOOGLE_WALLET_KEY: z.string().transform((text, ctx) => {
+      try {
+        const { client_email, private_key } = JSON.parse(text);
+        createPrivateKey(private_key);
+        return z.object({ client_email: z.email(), private_key: z.string() }).parse({ client_email, private_key });
+      } catch {
+        ctx.addIssue("must be the whole content of the service account's JSON key file, on one line"); // never quote it: it is a secret
+        return z.NEVER;
+      }
+    }).optional(),
     // Only for the domain-proof lookup. Unset uses the system resolver.
     DNS_SERVER: z.string().optional(),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error", "silent"]).optional(),
@@ -54,6 +73,14 @@ const schema = z
   .refine((e) => !e.VAPID_PUBLIC_KEY === !e.VAPID_PRIVATE_KEY, {
     path: ["VAPID_PUBLIC_KEY"],
     message: "and VAPID_PRIVATE_KEY must be set together",
+  })
+  .refine((e) => !e.DIGILOCKER_CLIENT_ID === !e.DIGILOCKER_CLIENT_SECRET, {
+    path: ["DIGILOCKER_CLIENT_ID"],
+    message: "and DIGILOCKER_CLIENT_SECRET must be set together",
+  })
+  .refine((e) => !e.GOOGLE_WALLET_KEY === !e.GOOGLE_WALLET_ISSUER_ID, {
+    path: ["GOOGLE_WALLET_KEY"],
+    message: "and GOOGLE_WALLET_ISSUER_ID must be set together",
   })
   .refine((e) => !isProd || e.S3_BUCKET || e.STORAGE_DIR, {
     path: ["S3_BUCKET"],

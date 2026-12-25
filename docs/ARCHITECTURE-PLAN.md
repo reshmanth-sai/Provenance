@@ -434,15 +434,15 @@ Estimates assume one developer working with AI help, and are rough.
 - [x] **Check a PDF:** drop a downloaded certificate or signed copy on `/verify`. The browser reads it, checks its signature and shows today's answer.
 - [x] **Withdrawal alerts:** a signed message to a company's own server when a confirmed degree it checked is withdrawn (`/alerts`, Standard Webhooks format).
 - [x] **LinkedIn:** each confirmed degree has "Add to LinkedIn", which opens LinkedIn's own form with the title, institution, date and check page filled in.
-- [ ] **Wallet passes** for Apple and Google. Need developer accounts with both.
-- [ ] **Connectors:** Credly, Accredible, and DigiLocker / NAD if India is the target.
+- [ ] **Wallet passes.** Google is built and needs an issuer account to turn on. Apple needs a paid developer account and is not started.
+- [x] **Connectors:** Credly, Accredible and DigiLocker. DigiLocker needs a partner account and has only been tested against a stand-in. See `docs/ISSUER-CONNECTORS.md`.
 - [x] **Privacy centre:** at `/dashboard/privacy` a graduate downloads their data and files, turns off decision emails, erases their recorded name, sees how many companies keep a note of checking them, and deletes the account. Recorded degrees stay, without a name. `/privacy` says what is kept and what can't be deleted.
 - [x] **Institution dashboard:** `/issuer/overview` shows how many requests wait and for how long, the typical time to answer, totals, and degrees added in each of the past 12 months. How often a degree is checked is left out, because nobody's visits to check pages are kept.
-- [ ] **AI form pre-fill.**
+- [x] **AI form pre-fill** with Google's Gemini. Needs `GEMINI_API_KEY`. No real document has been read yet.
 
 ### Phase 5: wallets and native (later, if demand exists)
 - [ ] **Wallets:** OpenID4VCI issuance and OpenID4VP / Digital Credentials API presentation.
-- [ ] **Selective disclosure** (SD-JWT VC).
+- [x] **Selective disclosure** (SD-JWT VC), as a link that shows only the facts the graduate picked.
 - [x] **Hindi** for the public pages (home, check, how it works, privacy) at `/hi/…`, and Hindi names on the PDF certificate. Account, institution and employer pages are still in English only. A Hindi speaker should read the wording before it goes live.
 - [ ] **Expo app.**
 

@@ -53,14 +53,8 @@ export function getUploadsDir(): string {
   return path.resolve(process.cwd(), "storage/uploads");
 }
 
-/**
- * Validates file buffer magic bytes against allowed MIME types.
- * Enforces strict byte-level verification rather than trusting extensions.
- */
-export async function validateAndStoreFile(
-  buffer: Buffer,
-  originalFilename: string
-): Promise<ValidatedFile> {
+/** Reads the first bytes instead of trusting the name, and refuses anything but the kinds of file we take. */
+export async function checkFile(buffer: Buffer) {
   const detectedType = await fileTypeFromBuffer(buffer);
 
   if (!detectedType || !ALLOWED_MIME_TYPES.has(detectedType.mime)) {
@@ -74,6 +68,14 @@ export async function validateAndStoreFile(
   if (buffer.length > MAX_SIZE) {
     throw new InvalidFileError("File size exceeds the 10MB limit.");
   }
+  return detectedType;
+}
+
+export async function validateAndStoreFile(
+  buffer: Buffer,
+  originalFilename: string
+): Promise<ValidatedFile> {
+  const detectedType = await checkFile(buffer);
 
   // Compute SHA-256 of the raw uploaded bytes
   const rawFileHash = crypto.createHash("sha256").update(buffer).digest("hex");

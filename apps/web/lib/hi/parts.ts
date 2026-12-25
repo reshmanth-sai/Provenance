@@ -163,6 +163,21 @@ export default {
   "QR code that opens this page": "डिग्री का जाँच पेज खोलने वाला QR कोड",
   "Print or save the code. It opens this page again, with the answer as it stands on that day.": "कोड को प्रिंट करें या सहेजें। इससे यही जाँच अंग्रेज़ी में खुलती है, उस दिन के जवाब के साथ।",
 
+  // A link that shows only some facts
+  "The signature is genuine, and it isn’t on today’s list of withdrawn degrees.": "हस्ताक्षर असली हैं, और यह रद्द की गई डिग्रियों की आज की सूची में नहीं है।",
+  "This link has run out.": "इस लिंक की अवधि ख़त्म हो गई है।",
+  "Links like this work for 30 days. Ask the person who sent it for a new one.": "ऐसे लिंक 30 दिन तक चलते हैं। जिन्होंने इसे भेजा है, उनसे नया लिंक माँगें।",
+  "We can’t vouch for this link.": "हम इस लिंक की ज़िम्मेदारी नहीं ले सकते।",
+  "No institution that is approved here now signed it.": "इस पर ऐसे किसी संस्थान के हस्ताक्षर नहीं हैं जिसे यहाँ इस समय मंज़ूरी मिली हो।",
+  "Don’t rely on this link.": "इस लिंक पर भरोसा न करें।",
+  "It was changed or cut short on the way. Ask the person who sent it to copy it again.": "यह रास्ते में बदल गया या अधूरा रह गया। जिन्होंने इसे भेजा है, उनसे इसे दोबारा कॉपी करके भेजने को कहें।",
+  "Left out": "नहीं दिखाया गया",
+  "Without a name, this doesn’t say whose degree it is. If you need to know, ask for a link that shows it.": "नाम के बिना यह पता नहीं चलता कि डिग्री किसकी है। जानना ज़रूरी हो तो ऐसा लिंक माँगें जिसमें नाम दिखे।",
+  "What this link does.": "यह लिंक क्या करता है।",
+  "Whoever sent this link chose which facts to show. The institution’s signature covers the ones left out too, so nothing can be swapped or added.": "कौन-सी जानकारी दिखानी है, यह लिंक भेजने वाले ने चुना है। संस्थान के हस्ताक्षर उस जानकारी पर भी लागू हैं जो नहीं दिखाई गई, इसलिए कुछ भी बदला या जोड़ा नहीं जा सकता।",
+  "The facts are inside the link. Your browser checked them, and we weren’t told what they say.": "सारी जानकारी लिंक के अंदर ही है। उसकी जाँच आपके ब्राउज़र ने की है, और हमें नहीं बताया गया कि उसमें क्या लिखा है।",
+  "Anyone who has the link can open it or pass it on. It works until {date}.": "जिसके पास यह लिंक है, वह इसे खोल सकता है या आगे भेज सकता है। यह {date} तक चलेगा।",
+
   // How we checked
   "How we checked": "हमने कैसे जाँचा",
   "Checked by Provenance": "Provenance ने जाँचा",

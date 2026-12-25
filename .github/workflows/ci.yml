@@ -55,6 +55,10 @@ jobs:
           FRONTEND_URL: http://localhost:3000
           SMTP_URL: console
           ISSUER_LOOKUP_ENABLED: "false"
+          SIGNING_KEY: only-for-this-test-run-only-for-this-test-run
+          GEMINI_API_KEY: made-up # these three only make their buttons appear
+          DIGILOCKER_CLIENT_ID: made-up
+          DIGILOCKER_CLIENT_SECRET: made-up
         run: |
           npx playwright install --with-deps --only-shell chromium
           npm run db:seed

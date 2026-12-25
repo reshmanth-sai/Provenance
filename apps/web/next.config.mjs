@@ -37,8 +37,13 @@ const nextConfig = {
       return [
         // The addresses inside every signed copy, so they must never move.
         {
-          source: "/institutions/:id/:file(did\\.json|withdrawn\\.json|checkpoints\\.json)",
+          source: "/institutions/:id/:file(did\\.json|withdrawn\\.json|withdrawn\\.jwt|checkpoints\\.json)",
           destination: `${backendUrl.replace(/\/+$/, "")}/institutions/:id/:file`,
+        },
+        // Where the SD-JWT VC standard says to look for an institution's keys.
+        {
+          source: "/.well-known/jwt-vc-issuer/institutions/:id",
+          destination: `${backendUrl.replace(/\/+$/, "")}/institutions/:id/issuer.json`,
         },
         {
           source: "/api/:path*",

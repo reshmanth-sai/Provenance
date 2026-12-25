@@ -42,6 +42,7 @@
     "@digitalcredentials/open-badges-context": "^3.0.0",
     "@digitalcredentials/vc": "^10.0.2",
     "@digitalcredentials/vc-bitstring-status-list": "^1.0.0",
+    "@sd-jwt/sd-jwt-vc": "^0.25.2",
     "@types/cookie-parser": "^1.4.7",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.6",

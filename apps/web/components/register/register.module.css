@@ -76,6 +76,11 @@
 .tick { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 14px; padding: 6px 0; cursor: pointer; }
 .tick input { width: 24px; height: 24px; margin: 1px 0 0; accent-color: var(--petrol); }
 .tick b { display: block; font-size: 16px; font-weight: 500; }
+.reader { display: grid; gap: 8px; justify-items: start; }
+.reader p:empty { display: none; }
+.reader > ul { justify-self: stretch; }
+section.reader { margin-bottom: clamp(32px, 5vw, 48px); }
+.ticks { margin: 16px 0 0; padding: 0; border: 0; }
 .tick small { display: block; margin-top: 4px; font-size: 15px; color: var(--soft); }
 .drop { position: relative; display: grid; gap: 4px; place-content: center; text-align: center; min-height: 168px; padding: 24px; border: 1px dashed var(--soft); border-radius: 3px; transition: background-color 160ms ease; }
 .drop[data-over="true"], .drop:focus-within { background: var(--tint); }

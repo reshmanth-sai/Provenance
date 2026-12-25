@@ -6,6 +6,7 @@ import type { T } from "../../lib/words";
 const KEEP = [
   ["Your account", "Your email address and a scrambled form of your password that can’t be turned back. When you signed in. If you turn on notifications, an address for that device."],
   ["What you upload", "The document, and what our checks found in it. Only you and the institution you ask can open it here. It stays at most until you delete your account. If it carries a Coursera code, we send that code to Coursera to look it up."],
+  ["What goes to others", "Only when you ask for it. A Credly or Accredible badge link you type is looked up there. The button that fills in the form sends your file to Google’s Gemini. Google Wallet gets your name and the degree. DigiLocker learns that you used it here, and we keep only the document you pick."],
   ["Your degrees", "Title, kind, date, certificate number, and the name the institution recorded for you."],
   ["Your public page", "The name, words and photo you put there, and your confirmed degrees. Anyone with its address can open it."],
   ["Checks by companies", "We don’t keep who opened a check page. If a company checks with its own software and has withdrawal alerts on, we keep which degrees it checked for a year. You can see how many companies that is."],
@@ -15,7 +16,7 @@ const KEEP = [
 const LIMITS = [
   ["The record is permanent.", "Each entry is locked to the next, so one can’t be removed without breaking the rest. An entry holds the degree’s title, kind, date and certificate number, the institution’s note and an account number. It never holds your name, only a code made from it that is useless once your name is erased."],
   ["Check pages outlive accounts.", "If you delete your account, a recorded degree still has a check page. It has no name on it and nothing that leads to your other degrees."],
-  ["Downloads are out of reach.", "We can’t change a certificate you’ve downloaded or sent to someone."],
+  ["Downloads are out of reach.", "We can’t change a certificate you’ve downloaded or sent to someone. A link that shows only some facts works for 30 days, and a pass in Google Wallet stays there until you remove it."],
 ] as const;
 
 export default function PrivacyView({ t }: { t: T<keyof typeof PAGES> }) {

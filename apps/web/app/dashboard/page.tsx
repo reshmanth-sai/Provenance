@@ -4,11 +4,12 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "../../context/AuthContext";
 import NotifyDevice from "../../components/NotifyDevice";
+import ShareFacts from "../../components/ShareFacts";
 import ShareLink from "../../components/ShareLink";
 import type { SignedCopy } from "../../lib/certificate";
 import { linkedInUrl } from "../../lib/linkedin";
 import { send } from "../../lib/passkey";
-import { CredentialStatus, Empty, Mark, Notice, Page, Waiting, issued, s, useLoad } from "../../components/register";
+import { Ask, CredentialStatus, Empty, Mark, Notice, Page, Waiting, issued, s, useLoad } from "../../components/register";
 
 interface Credential {
   id: string;
@@ -20,6 +21,7 @@ interface Credential {
   documentId: string | null;
   fingerprint: string | null;
   canSign: boolean;
+  canWallet: boolean;
   rejectionReason: string | null;
 }
 
@@ -43,6 +45,8 @@ export default function CandidateDashboard() {
   const [profile, setProfile] = useState<{ publicUsername: string; showName: boolean } | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
+  const [picking, setPicking] = useState<Credential | null>(null);
+  const [walleting, setWalleting] = useState<Credential | null>(null);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
 
   const userId = user?.id;
@@ -134,6 +138,8 @@ export default function CandidateDashboard() {
                         {saving === c.id + kind ? "Signing…" : label}<span className="sr-only">: {c.title}</span>
                       </button>
                     ))}
+                    {c.canSign && <button type="button" onClick={() => setPicking(c)} className={s.link}>Share only some facts<span className="sr-only">: {c.title}</span></button>}
+                    {c.canWallet && <button type="button" onClick={() => setWalleting(c)} className={s.link}>Add to Google Wallet<span className="sr-only">: {c.title}</span></button>}
                     <a href={linkedInUrl(c, window.location.origin)} target="_blank" rel="noopener noreferrer" className={s.link}>Add to LinkedIn<span className="sr-only">: {c.title} (opens a new tab)</span></a>
                   </div>
                 )}
@@ -152,6 +158,13 @@ export default function CandidateDashboard() {
           ))}
         </ul>
       )}
+      {walleting && (
+        <Ask title="Add to Google Wallet" action="Continue to Google" onClose={() => setWalleting(null)}
+          onConfirm={async () => window.location.assign((await send(apiFetch, "GET", `/candidate/credentials/${walleting.id}/wallet`)).link)}>
+          Google will receive your name, {walleting.title}, {walleting.institution}, the date and the check page link. The pass doesn’t change if the degree is withdrawn later, but its code always opens today’s answer.
+        </Ask>
+      )}
+      {picking && <ShareFacts id={picking.id} title={picking.title} institution={picking.institution} onClose={() => setPicking(null)} />}
       {list && user && <NotifyDevice email={user.email} />}
     </Page>
   );
