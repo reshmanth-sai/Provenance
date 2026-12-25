@@ -9,7 +9,30 @@
 
 **A university confirms a degree once. After that, anyone can check it, and nobody can quietly change it.**
 
-Every confirmed degree gets a seal, drawn from its own words like the engraving on a banknote. Change one digit and the seal comes out different. Provenance keeps the university's copy, and anyone with the link can check against it. No account needed.
+Maya has a job offer, and the employer wants proof of the degree. A PDF doesn't settle it, because anyone can change the name on a PDF. So let the university answer instead.
+
+1. **Maya asks.** Maya uploads the degree and asks Westmere University to confirm it.
+2. **The university confirms it, once.** Its staff check their own records and say yes. The degree gets a seal, drawn from its own words like the engraving on a banknote.
+3. **Anyone can check it.** Maya sends a link. The employer opens it, with no account, and sees this:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/answer-dark.webp">
+  <img src="docs/readme/answer-light.webp" width="100%" alt="A check page. It says: Westmere University confirmed this. Below are Maya Lindqvist's name, Bachelor of Science, the year 2024, and the degree's seal.">
+</picture>
+
+Someone changes the name on Maya's PDF certificate? The code printed on it still opens this page, and this page still says Maya.
+
+Westmere University and Maya are made up. The page and its checks are real.
+
+<br>
+
+## Who it is for
+
+**Graduates** ask their university to confirm a degree, then share a link, a QR code, a PDF certificate or a signed [Open Badges 3.0](https://www.imsglobal.org/spec/ob/v3p0/) file. They choose whether their name shows, can share only some facts (the year but not the name, say), and can delete their account.
+
+**Institutions** confirm requests, or issue up to 500 degrees from a spreadsheet saved as CSV. Withdrawing a degree shows on its check page straight away.
+
+**Employers** open the link, or drop the PDF on the check page, where it is read in the browser and never uploaded. Their own software can check up to 25 degrees in one request, and be told if one is withdrawn later.
 
 <br>
 
@@ -20,7 +43,7 @@ Every confirmed degree gets a seal, drawn from its own words like the engraving 
   <img src="docs/readme/seal-light.svg" width="100%" alt="The seal of this README, beside the fingerprint it is drawn from.">
 </picture>
 
-It is drawn from every word you are reading, by the same code that seals a degree. Clone the repository, run `npm install`, then:
+Change one letter of a degree and its seal comes out different. The same goes for this page. Its seal is drawn from every word you are reading, by the same code that seals a degree. Clone the repository, run `npm install`, then:
 
 ```console
 $ npm run seal:check
@@ -70,20 +93,16 @@ Four things get checked: does the **page** match our record, is that **record** 
 | + the public summary | ok | ok | **caught** | **caught** |
 | + the signature | ok | ok | ok | **caught** |
 
-Your own browser runs the first three checks on every check page. Look at the last row: we hold the signing keys, so we can get past all three. Only a summary that someone else saved catches us. That is why the summaries are public, and why an outside service can sign the time on each one, so a false one can't be given an old date.
-
-You can play the cheat yourself on the homepage, once it is running on your machine.
-
-<br>
-
-## What a check looks like
+Your own browser runs the first three checks on every check page, and the page says who did what:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/check-page-dark.webp">
-  <img src="docs/readme/check-page-light.webp" width="100%" alt="A check page. Westmere University confirmed this. Below the seal, a list shows who made each check: three by your browser, two by Provenance, and one signed by a timestamp service.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/checks-dark.webp">
+  <img src="docs/readme/checks-light.webp" width="100%" alt="The list of checks under the answer. Three were made by your browser, two by Provenance, and one was signed by a timestamp service.">
 </picture>
 
-Westmere University and its graduates are made up. The checks are real.
+Now look at the last row of the table: we hold the signing keys, so we can get past all three. Only a summary that someone else saved catches us. That is why the summaries are public, and why an outside service can sign the time on each one, so a false one can't be given an old date.
+
+You can play the cheat yourself on the homepage, once it is running on your machine.
 
 <br>
 
@@ -93,16 +112,6 @@ Westmere University and its graduates are made up. The checks are real.
 - **That a scan is genuine.** Software can point out things that look odd. Only a member of the institution's staff can confirm a degree.
 - **That an unconfirmed degree is fake.** It means nobody has confirmed it yet. Plenty of real ones start that way.
 - **That it was true to begin with.** If staff confirm a false degree, every check will agree with it. The maths shows what changed since, not whether it was right on the day.
-
-<br>
-
-## Who it is for
-
-**Graduates** ask their university to confirm a degree, then share a link, a QR code, a PDF certificate or a signed [Open Badges 3.0](https://www.imsglobal.org/spec/ob/v3p0/) file. They choose whether their name shows, and can delete their account.
-
-**Institutions** confirm requests, or issue up to 500 degrees from a spreadsheet saved as CSV. Withdrawing a degree shows on its check page straight away.
-
-**Employers** open the link, or drop the PDF on the check page, where it is read in the browser and never uploaded. Their own software can check up to 25 degrees in one request, and be told if one is withdrawn later.
 
 <br>
 
@@ -137,6 +146,8 @@ npm run db:seed        # sample people and institutions, and it prints their pas
 npm run dev:api        # http://localhost:4000
 npm run dev:web        # http://localhost:3000, in a second terminal
 ```
+
+The public pages also come in Hindi, at `/hi`. Filling in the upload form from a file (Gemini), DigiLocker and Google Wallet stay hidden until you add their keys, named in `.env.example`.
 
 `npm test` runs the unit tests. `npm run gate` checks the types and builds everything.
 
