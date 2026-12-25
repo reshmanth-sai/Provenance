@@ -13,11 +13,11 @@ services:
       - key: PORT
         value: 4000
       - key: CORS_ORIGIN
-        value: https://provenance-web-two.vercel.app
+        value: https://provenance-reshmanth.vercel.app
       - key: FRONTEND_URL
-        value: https://provenance-web-two.vercel.app
+        value: https://provenance-reshmanth.vercel.app
       - key: PUBLIC_BASE_URL
-        value: https://provenance-web-two.vercel.app
+        value: https://provenance-reshmanth.vercel.app
       - key: COOKIE_SAME_SITE
         value: none
       - key: ISSUER_LOOKUP_ENABLED
